@@ -59,9 +59,10 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: yamf
           KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-        run: ./gradlew --no-daemon --stacktrace \
-          -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME_17_X64" \
-          assembleRelease
+        run: |
+          ./gradlew --no-daemon --stacktrace \
+            -Dorg.gradle.java.installations.paths="$JAVA_HOME_21_X64,$JAVA_HOME_17_X64" \
+            assembleRelease
 
       - name: Report artifact
         run: |
