@@ -33,6 +33,12 @@ data class Config(
     var launchSideBarAtBoot: Boolean = false,
     var enableSidebar: Boolean = true,
     var sidebarTransparency: Int = 80,
+    /** Width of the sidebar panel, in dp. */
+    var sidebarWidth: Int = 300,
+    /** Width of the grab strip that stays visible at the screen edge, in dp. */
+    var sidebarHandleWidth: Int = 14,
+    /** Show app names under the pinned icons. */
+    var sidebarShowLabels: Boolean = false,
     var windowRoundedCorner: Int = 20,
     var sidebarPosition: Boolean = false,
     /*

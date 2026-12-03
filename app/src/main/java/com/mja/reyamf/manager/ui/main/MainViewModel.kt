@@ -84,6 +84,18 @@ class MainViewModel @Inject constructor(
         restartSidebar(delayMillis = 500)
     }
 
+    fun setSidebarWidth(width: Int) {
+        settingUseCase.updateConfig { it.copy(sidebarWidth = width) }
+    }
+
+    fun setSidebarHandleWidth(width: Int) {
+        settingUseCase.updateConfig { it.copy(sidebarHandleWidth = width) }
+    }
+
+    fun setSidebarShowLabels(show: Boolean) {
+        settingUseCase.updateConfig { it.copy(sidebarShowLabels = show) }
+    }
+
     fun launchSidebar() = startSidebarService()
 
     private fun restartSidebar(delayMillis: Long) {
