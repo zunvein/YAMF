@@ -26,12 +26,15 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
       - name: Install SDK platform 37
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-37" "platform-tools"
+          SDKM=$(command -v sdkmanager || true)
+          if [ -z "$SDKM" ]; then
+            SDKM=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          fi
+          echo "sdkmanager: $SDKM (ANDROID_HOME=${ANDROID_HOME:-unset})"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-37" "platform-tools"
 
       - uses: gradle/actions/setup-gradle@v4
 
