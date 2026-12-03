@@ -84,6 +84,12 @@ class WindowService : LifecycleService() {
                 activeWindows.values.forEach { it.resetWindow() }
             }
         }
+
+        override fun onRestoreRequested(displayId: Int) {
+            lifecycleScope.launch(Dispatchers.Main) {
+                activeWindows[displayId]?.showWindow()
+            }
+        }
     }
 
     override fun onCreate() {

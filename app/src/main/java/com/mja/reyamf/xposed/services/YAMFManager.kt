@@ -607,6 +607,11 @@ object YAMFManager : IYAMFManager.Stub() {
                 val existingDisplayId = findDisplayIdForPackage(pkg, it.userId)
                 if (existingDisplayId != null && sessions.containsKey(existingDisplayId)) {
                     log(TAG, "createWindowUserspace: $pkg user=${it.userId} already active on display $existingDisplayId, bringing to front")
+                    // Ask the window to un-hide first: a minimized window is still alive but
+                    // invisible, and simply raising it would keep it invisible.
+                    forEachWindowClient { client ->
+                        runCatching { client.onRestoreRequested(existingDisplayId) }
+                    }
                     moveToTop(existingDisplayId)
                     return@runMain
                 }

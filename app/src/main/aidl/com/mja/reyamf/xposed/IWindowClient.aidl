@@ -14,4 +14,6 @@ interface IWindowClient {
     void onTopDisplayChanged(int topDisplayId);
 
     void onResetAllWindow();
+
+    void onRestoreRequested(int displayId);
 }

@@ -113,6 +113,7 @@ class AppWindow(
     private val surfaceOnGenericMotionListener = SurfaceOnGenericMotionListener()
 
     private var isMini by mutableStateOf(false)
+    private var isHidden by mutableStateOf(false)
     private var isCollapsed by mutableStateOf(false)
     private var isSuperShown by mutableStateOf(false)
     private var isClosing by mutableStateOf(false)
@@ -277,7 +278,7 @@ class AppWindow(
                             YAMFManagerProxy.injectKeyEvent(displayId, KeyEvent.KEYCODE_BACK)
                         },
                         onMinimize = {
-                            startMinimize()
+                            hideWindow()
                         },
                         onFullscreen = {
                             YAMFManagerProxy.moveToFullscreen(displayId)
@@ -682,6 +683,7 @@ class AppWindow(
     }
 
     fun resetWindow() {
+        showWindow()
         params.x = 0
         params.y = 0
         windowWidthDp = 200.dp
@@ -769,6 +771,27 @@ class AppWindow(
         if (!wasTop && isTop) {
             scheduleBringViewsToFront()
         }
+    }
+
+    /**
+     * True minimize: the window becomes invisible and untouchable, but the VirtualDisplay,
+     * the surface and the app process keep running at full size. Position is untouched, so
+     * restoring puts the window back exactly where it was.
+     */
+    fun hideWindow() {
+        if (isHidden || isDestroyed || !::composeView.isInitialized) return
+        isHidden = true
+        params.alpha = 0f
+        params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        runCatching { windowManager.updateViewLayout(composeView, params) }
+    }
+
+    fun showWindow() {
+        if (!isHidden || isDestroyed || !::composeView.isInitialized) return
+        isHidden = false
+        params.alpha = 1f
+        params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        runCatching { windowManager.updateViewLayout(composeView, params) }
     }
 
     fun rotate(rotation: Int) {
