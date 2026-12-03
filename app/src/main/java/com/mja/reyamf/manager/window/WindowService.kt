@@ -1,8 +1,12 @@
 package com.mja.reyamf.manager.window
 
 import android.content.Intent
+import android.hardware.display.DisplayManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.view.Display
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.mja.reyamf.manager.services.YAMFManagerProxy
@@ -17,6 +21,23 @@ class WindowService : LifecycleService() {
     }
 
     private val activeWindows = mutableMapOf<Int, AppWindow>()
+    private val displayManager by lazy { getSystemService(DISPLAY_SERVICE) as DisplayManager }
+
+    /**
+     * The chrome lives on the default display, so its orientation follows the phone, not the
+     * virtual display. rotate() ignores repeats, so every display change is safe to forward.
+     */
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != Display.DEFAULT_DISPLAY || isServiceDestroyed) return
+            val rotation = displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: return
+            lifecycleScope.launch(Dispatchers.Main) {
+                activeWindows.values.forEach { it.rotate(rotation) }
+            }
+        }
+    }
     private var isRegistered = false
     @Volatile
     private var isServiceDestroyed = false
@@ -96,6 +117,9 @@ class WindowService : LifecycleService() {
         super.onCreate()
         isServiceDestroyed = false
         YAMFManagerProxy.addServiceConnectedListener(serviceConnectedListener)
+        runCatching {
+            displayManager.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+        }.onFailure { Log.w(TAG, "display listener failed", it) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -108,6 +132,7 @@ class WindowService : LifecycleService() {
 
     override fun onDestroy() {
         isServiceDestroyed = true
+        runCatching { displayManager.unregisterDisplayListener(displayListener) }
         YAMFManagerProxy.removeServiceConnectedListener(serviceConnectedListener)
         runCatching {
             if (isRegistered) {

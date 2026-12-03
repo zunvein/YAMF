@@ -142,6 +142,11 @@ class AppWindow(
     private var previewHeightDp by mutableStateOf(config.defaultWindowHeight.dp)
     private var isResizingLayout = false
     private var orientation by mutableIntStateOf(0)
+    /** Size this window last had in each orientation; rotating restores the matching one. */
+    private var portraitWidthDp = 0f
+    private var portraitHeightDp = 0f
+    private var landscapeWidthDp = 0f
+    private var landscapeHeightDp = 0f
 
     private var halfWidth = 0
     private var halfHeight = 0
@@ -259,6 +264,13 @@ class AppWindow(
         newDpi = calculateDpi(defaultW, defaultH, calculateScreenInches(defaultW, defaultH)) - reduceDpiFor(orientation)
         originalWidthPx = defaultW.dpToPx().toInt()
         originalHeightPx = defaultH.dpToPx().toInt()
+        if (orientation == 1) {
+            landscapeWidthDp = defaultW.toFloat()
+            landscapeHeightDp = defaultH.toFloat()
+        } else {
+            portraitWidthDp = defaultW.toFloat()
+            portraitHeightDp = defaultH.toFloat()
+        }
 
         val owner = OverlayLifecycleOwner()
         lifecycleOwner = owner
@@ -318,6 +330,7 @@ class AppWindow(
                             isResizingLayout = false
                             windowWidthDp = previewWidthDp
                             windowHeightDp = previewHeightDp
+                            rememberSizeForOrientation()
                             updateWindowLayoutSize()
                             val wPx = previewWidthDp.value.dpToPx().toInt()
                             val hPx = previewHeightDp.value.dpToPx().toInt()
@@ -810,19 +823,61 @@ class AppWindow(
         runCatching { windowManager.updateViewLayout(composeView, params) }
     }
 
+    /**
+     * The phone flipped. Each window keeps its own size per orientation: remember what it had
+     * in the orientation we are leaving, then restore what it had in the new one (or that
+     * orientation's default the first time). The surface change resizes the VirtualDisplay,
+     * so the app inside re-lays itself out.
+     */
     fun rotate(rotation: Int) {
-        orientation = if (rotation == 1 || rotation == 3) 1 else 0
-        if (rotation == 1 || rotation == 3) {
-            val t = halfHeight
-            halfHeight = halfWidth
-            halfWidth = t
-            val currentW = windowWidthDp
-            val currentH = windowHeightDp
-            windowWidthDp = currentH
-            windowHeightDp = currentW
-            previewWidthDp = currentH
-            previewHeightDp = currentW
-            updateWindowLayoutSize()
+        if (isDestroyed) return
+        val newOrientation = if (rotation == 1 || rotation == 3) 1 else 0
+        if (newOrientation == orientation) return
+        rememberSizeForOrientation()
+        orientation = newOrientation
+        val w = if (newOrientation == 1) {
+            if (landscapeWidthDp > 0f) landscapeWidthDp else config.defaultWindowWidthLandscape.toFloat()
+        } else {
+            if (portraitWidthDp > 0f) portraitWidthDp else config.defaultWindowWidth.toFloat()
+        }
+        val h = if (newOrientation == 1) {
+            if (landscapeHeightDp > 0f) landscapeHeightDp else config.defaultWindowHeightLandscape.toFloat()
+        } else {
+            if (portraitHeightDp > 0f) portraitHeightDp else config.defaultWindowHeight.toFloat()
+        }
+        previewWidthDp = w.dp
+        previewHeightDp = h.dp
+        windowWidthDp = w.dp
+        windowHeightDp = h.dp
+        updateWindowLayoutSize()
+
+        // The window size animates for ~220ms. Resizing the VirtualDisplay on every frame
+        // would make the app inside re-lay out a dozen times, so apply one resize at the end.
+        sizeAnimationJob?.cancel()
+        isAnimatingSize = true
+        sizeAnimationJob = CoroutineScope(Dispatchers.Main).launch {
+            delay(260)
+            isAnimatingSize = false
+            if (!isDestroyed) {
+                val wPx = previewWidthDp.value.dpToPx().toInt()
+                val hPx = previewHeightDp.value.dpToPx().toInt()
+                val dpi = calculateDpi(wPx, hPx, calculateScreenInches(wPx, hPx)) - reduceDpiFor(orientation)
+                if (surfaceView is TextureView) {
+                    (surfaceView as TextureView).surfaceTexture?.setDefaultBufferSize(wPx, hPx)
+                }
+                YAMFManagerProxy.resizeVirtualDisplay(displayId, wPx, hPx, dpi)
+            }
+        }
+    }
+
+    private fun rememberSizeForOrientation() {
+        if (isCollapsed || isMini) return
+        if (orientation == 1) {
+            landscapeWidthDp = previewWidthDp.value
+            landscapeHeightDp = previewHeightDp.value
+        } else {
+            portraitWidthDp = previewWidthDp.value
+            portraitHeightDp = previewHeightDp.value
         }
     }
 

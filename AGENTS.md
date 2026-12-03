@@ -23,6 +23,9 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
 - The sidebar menu overlay (`SidebarMenuService`) is focusable on purpose: the app
   picker's search field needs the IME. Do not re-add `FLAG_NOT_FOCUSABLE`; the
   full-screen scrim already consumes every touch.
+- Window orientation follows the **default display** (`WindowService`'s
+  DisplayManager listener), not the VirtualDisplay. Each `AppWindow` keeps its own
+  size per orientation; rotating swaps to it and resizes the VirtualDisplay once.
 
 ## Gotchas
 
