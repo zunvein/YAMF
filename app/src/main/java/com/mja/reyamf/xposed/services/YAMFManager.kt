@@ -26,6 +26,7 @@ import android.os.Parcel
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import android.view.Display
 import android.view.IRotationWatcher
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -78,6 +79,11 @@ class VirtualDisplaySession(
     val rotationWatcher: IRotationWatcher.Stub,
     val createdAt: Long = System.currentTimeMillis()
 ) {
+    /** Last size/dpi applied to the display; resizing to the same values is skipped. */
+    var width: Int = 0
+    var height: Int = 0
+    var dpi: Int = 0
+
     fun release() {
         runCatching { Instances.iWindowManager.removeRotationWatcher(rotationWatcher) }
         runCatching { virtualDisplay.surface = null }
@@ -475,10 +481,22 @@ object YAMFManager : IYAMFManager.Stub() {
         runMain {
             runCatching {
                 ensureSharedTaskStackListener()
-                val width = config.defaultWindowWidth
-                val height = config.defaultWindowHeight
+                // Create the display at its final pixel size. This used to pass the dp values
+                // as pixels, so every app booted on a ~2.75x smaller display and was resized
+                // a moment later; React Native (Discord) keeps the DisplayMetrics it booted
+                // with and drew its whole UI tiny in the top-left corner.
+                val density = systemContext.resources.displayMetrics.density
+                val rotation = runCatching {
+                    Instances.displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+                }.getOrNull() ?: Surface.ROTATION_0
+                val landscape = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
+                val widthDp = if (landscape) config.defaultWindowWidthLandscape else config.defaultWindowWidth
+                val heightDp = if (landscape) config.defaultWindowHeightLandscape else config.defaultWindowHeight
+                val reduceDpi = if (landscape) config.reduceDpiLandscape else config.reduceDPI
+                val width = (widthDp * density).toInt()
+                val height = (heightDp * density).toInt()
                 val screenInches = calculateScreenInches(width, height)
-                val newDpi = calculateDpi(width, height, screenInches) - config.reduceDPI
+                val newDpi = calculateDpi(width, height, screenInches) - reduceDpi
 
                 val virtualDisplay = Instances.displayManager.createVirtualDisplay(
                     "yamf${System.currentTimeMillis()}",
@@ -511,6 +529,9 @@ object YAMFManager : IYAMFManager.Stub() {
                 }
 
                 val session = VirtualDisplaySession(displayId, virtualDisplay, rotationWatcher)
+                session.width = width
+                session.height = height
+                session.dpi = newDpi
                 sessions[displayId] = session
                 addWindow(displayId)
                 // Don't start the app yet — wait until the user-space surface is attached
@@ -784,6 +805,13 @@ object YAMFManager : IYAMFManager.Stub() {
     override fun resizeVirtualDisplay(displayId: Int, width: Int, height: Int, dpi: Int) {
         runMain {
             sessions[displayId]?.let { session ->
+                if (session.width == width && session.height == height && session.dpi == dpi) {
+                    log(TAG, "resizeVirtualDisplay display=$displayId unchanged ${width}x$height@$dpi")
+                    return@let
+                }
+                session.width = width
+                session.height = height
+                session.dpi = dpi
                 session.virtualDisplay.resize(width, height, dpi)
             }
         }
