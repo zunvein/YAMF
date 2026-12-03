@@ -34,12 +34,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -493,6 +497,7 @@ private fun SidebarAppItem(
 /**
  * Compact app picker: every launchable app, tap to pin or unpin. Pinning writes to Room and
  * the panel is collecting the same flow, so the icon appears in the sidebar immediately.
+ * The search box filters on app label and package name; labels are resolved off the main thread.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -503,6 +508,34 @@ private fun PickerCard(
     heightDp: Int,
     onToggle: (AppInfo) -> Unit
 ) {
+    val pm = LocalContext.current.packageManager
+    var searchQuery by remember { mutableStateOf("") }
+    var labels by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+
+    LaunchedEffect(apps.size, isLoading) {
+        if (isLoading || apps.isEmpty()) {
+            if (apps.isEmpty()) labels = emptyMap()
+            return@LaunchedEffect
+        }
+        val snapshot = apps.toList()
+        labels = withContext(Dispatchers.IO) {
+            snapshot.associate { app ->
+                appKey(app) to runCatching { app.activityInfo.loadLabel(pm).toString() }
+                    .getOrDefault(app.activityInfo.packageName)
+            }
+        }
+    }
+
+    val query = searchQuery.trim()
+    val shown = if (query.isEmpty()) {
+        apps
+    } else {
+        apps.filter { app ->
+            (labels[appKey(app)] ?: "").contains(query, ignoreCase = true) ||
+                app.activityInfo.packageName.contains(query, ignoreCase = true)
+        }
+    }
+
     Card(
         modifier = Modifier
             .width(200.dp)
@@ -511,36 +544,85 @@ private fun PickerCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
     ) {
-        if (isLoading) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(28.dp),
-                    strokeWidth = 3.dp
-                )
-            }
-        } else {
-            LazyColumn(
+        Column(modifier = Modifier.fillMaxSize()) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(6.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                items(
-                    apps,
-                    key = { "${it.userId}_${it.activityInfo.componentName.flattenToString()}" }
-                ) { app ->
-                    PickerRow(
-                        app = app,
-                        pinned = pinnedKeys.contains(
-                            "${app.userId}_${app.activityInfo.componentName.flattenToString()}"
-                        ),
-                        onClick = { onToggle(app) }
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 8.dp, top = 8.dp),
+                placeholder = { Text("Search apps", style = MaterialTheme.typography.bodySmall) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
                     )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(
+                                imageVector = Icons.Default.Clear,
+                                contentDescription = "Clear search",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodySmall,
+                shape = RoundedCornerShape(12.dp)
+            )
+
+            if (isLoading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(28.dp),
+                        strokeWidth = 3.dp
+                    )
+                }
+            } else if (shown.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (query.isEmpty()) "No apps" else "No match",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    items(shown, key = { appKey(it) }) { app ->
+                        PickerRow(
+                            app = app,
+                            pinned = pinnedKeys.contains(appKey(app)),
+                            onClick = { onToggle(app) }
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+private fun appKey(app: AppInfo): String =
+    "${app.userId}_${app.activityInfo.componentName.flattenToString()}"
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

@@ -20,6 +20,9 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
 - Overlay windows that are closed must be removed or made non-touchable. An
   always-on invisible strip eats touches and blocks permission dialogs.
 - `mutate`-style helpers are not used here; Room writes go through the repository.
+- The sidebar menu overlay (`SidebarMenuService`) is focusable on purpose: the app
+  picker's search field needs the IME. Do not re-add `FLAG_NOT_FOCUSABLE`; the
+  full-screen scrim already consumes every touch.
 
 ## Gotchas
 
