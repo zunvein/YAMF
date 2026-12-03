@@ -238,16 +238,12 @@ class AppWindow(
             else -> 0
         }
 
-        val cascadeOffset = ((displayId % 5) * 20).dpToPx().toInt()
         params.apply {
-            if (orientation == 0) {
-                gravity = Gravity.CENTER
-                y = -80.dpToPx().toInt() + cascadeOffset
-            } else {
-                gravity = Gravity.TOP or Gravity.START
-                y = cascadeOffset
-            }
-            x = cascadeOffset
+            // Always open dead centre. The old code added a per-window cascade offset
+            // and an 80dp lift, which made every window land somewhere different.
+            gravity = Gravity.CENTER
+            x = 0
+            y = 0
         }
 
         originalWidthPx = config.defaultWindowWidth.dpToPx().toInt()
