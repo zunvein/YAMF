@@ -1,106 +1,61 @@
-[![Chat](https://img.shields.io/badge/Chat-Telegram-blue.svg?logo=telegram)](https://t.me/+HjGegWE9jBM0N2Rl)
-[![Size](https://img.shields.io/github/languages/code-size/JuanArton/reYAMF)](https://github.com/JuanArton/reYAMF)
+# YAMF — floating windows, rebuilt
 
-# reYAMF
+A personal fork of [reYAMF](https://github.com/JuanArton/reYAMF) (itself a fork of
+[YAMFsquared](https://github.com/kaii-lb/YAMFsquared), by way of
+[duzhaokun123](https://github.com/duzhaokun123)'s work and
+[Mi-FreeForm](https://github.com/sunshine0523/Mi-FreeForm)).
 
-A fork of YAMF (forked from [YAMFSquared](https://github.com/kaii-lb/YAMFsquared), actually), with my changes.
+Licensed GPLv3, same as upstream. It is a fork, not a rewrite: the window process
+architecture is reYAMF's.
 
-(project recreated. Check main-old branch to see previous commit by duzhaokun123 and kaii-lb)
+## Why this fork exists
+
+reYAMF's floating windows are smooth because the window UI runs in the app's own
+process and motion events are queued to a background thread before injection
+(`manager/window/AppWindow.kt`). Its chrome is the problem: there is no back
+button at all, every window action is hidden behind a full-screen blur menu, and
+the sidebar is a pile of separate always-on overlay windows that eats touches.
+
+This fork keeps the process architecture and rebuilds the chrome and the sidebar:
+
+- always-visible back button in a slim title bar
+- one overflow menu, anchored, instead of a full-screen overlay
+- sidebar rewritten as a single window that follows the finger and gets out of
+  the way when closed
+- dead 20dp edge strips (`leftBackGesture` / `rightBackGesture`) removed
+
+See `docs/SPEC.md` for the acceptance criteria and `docs/ROADMAP.md` for the
+slice order.
 
 ## Requirements
-- Android 13+ (>= api 33)
-- LSPosed
 
-## Features
-- Launch from recents app icon
-- Launch by home button long press (read further)
-- Launch from app icon long press from homescreen/app drawer
-- Launch from taskbar
-- Multiple window support
-- Minimize window to take up less space
-- Resize window
-- FLAG_SECURE support
-- Quick Settings tiles 
-- App Rotation detection
-- Custom default window size
-- Bunch of others in app :D
+- Android 13+ (API 33)
+- LSPosed with libxposed API 102 support (JingMatrix/Vector build works)
+- The accessibility service enabled
 
-## My Changes
-- Fix crash on Android 15
-- Added sidebar. From app list window, long press app icon until the phone vibrate to add app to sidebar.
-- Removed custom dpi, replace with auto density according to window size. Increase 'Reduce DPI' number from setting if you feel the app appearance is too big. Setting this value too big may cause crash (I recommended value between 50-100)
+## Install
 
-## Launch by home button long press (or swipe gesture)
-- Be willing to give up google assistant
-- Go to Settings -> Assistant App
-- Change it to reYAMF
-- Profit
+1. Download the APK from the `nightly` release (or the `yamf-apk` artifact).
+2. Uninstall any existing reYAMF/YAMF build first — the signing key differs, so an
+   in-place update fails.
+3. Install, enable the module in LSPosed, scope it to System Framework, reboot.
+4. Enable the YAMF accessibility service.
 
-## How to install
-- Grab the latest APK from the [releases section](https://github.com/JuanArton/YAMFsquared/releases)
-- Install it
-- Enable module in LSPosed
-- Go to Accessibility Settings and enable reYAMF accessibility service
-- Reboot
+## Build
 
-## "API" 
-- Broadcast `com.mja.reyamf.action.CURRENT_TO_WINDOW` to float the currently visible app
-- Maybe more to come
+CI builds every push to `main` (`.github/workflows/build.yml`) and republishes
+the `nightly` release. Locally:
 
-## Issues
-- The system will crash if the module is different from the injected version, its an xposed thing
-- Some apps can't seem to launch in small windows
-- Some apps scale abnormally at certain sizes
-- Some app restart while being resized. (Will fix by adding lock DPI option)
+```sh
+KEYSTORE_FILE=/path/to/yamf.p12 KEYSTORE_TYPE=PKCS12 \
+KEYSTORE_PASSWORD=... KEY_ALIAS=yamf \
+./gradlew assembleRelease
+```
 
-## TODO
-- Minimize to app icon (half done? long press minimize button to try)
-- RtL support
-- Lock window DPI option
-- You tell me
+Without `KEYSTORE_FILE` the release build is debug-signed, which is installable
+but cannot update over a previously installed build.
 
-## Contributors List
-<!-- readme: contributors -start -->
-<table>
-	<tbody>
-		<tr>
-            <td align="center">
-                <a href="https://github.com/JuanArton">
-                    <img src="https://avatars.githubusercontent.com/u/69680526?v=4" width="100;" alt="JuanArton"/>
-                    <br />
-                    <sub><b>Juan Arton</b></sub>
-                </a>
-            </td>
-            <td align="center">
-                <a href="https://github.com/duzhaokun123">
-                    <img src="https://avatars.githubusercontent.com/u/39830683?v=4" width="100;" alt="duzhaokun123"/>
-                    <br />
-                    <sub><b>o0kam1</b></sub>
-                </a>
-            </td>
-            <td align="center">
-                <a href="https://github.com/No-22-Github">
-                    <img src="https://avatars.githubusercontent.com/u/132265925?v=4" width="100;" alt="No-22-Github"/>
-                    <br />
-                    <sub><b>No.22</b></sub>
-                </a>
-            </td>
-		</tr>
-	<tbody>
-</table>
-<!-- readme: contributors -end -->
+## Upstream credit
 
-## Special Thanks
-- MASSIVE thanks to [duzhaokun123](https://github.com/duzhaokun123) and [kaii-lb](https://github.com/kaii-lb/YAMFsquared)
-
-- [AOSP](https://source.android.com/)
-- [EzXHelper](https://github.com/KyuubiRan/EzXHelper)
-- [FlexboxLayout](https://github.com/google/flexbox-layout)
-- [Hide-My-Applist](https://github.com/Dr-TSNG/Hide-My-Applist)
-- [LSPosed](https://github.com/LSPosed/LSPosed)
-- [Material](https://material.io/)
-- [Mi-FreeForm](https://github.com/sunshine0523/Mi-FreeForm)
-- [QAuxiliary](https://github.com/cinit/QAuxiliary)
-- [ViewBindingUtil](https://github.com/matsudamper/ViewBindingUtil)
-- [gson](https://github.com/google/gson)
-- [xposed](https://forum.xda-developers.com/xposed)
+Window architecture, Xposed hooks, and the whole freeform/display plumbing come
+from reYAMF / YAMFsquared / duzhaokun123 / Mi-FreeForm.

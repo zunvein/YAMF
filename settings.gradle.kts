@@ -24,5 +24,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "reYAMF"
+rootProject.name = "YAMF"
 include(":app", ":android-stub")

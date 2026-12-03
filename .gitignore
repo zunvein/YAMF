@@ -13,3 +13,7 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# build output committed by upstream
+/app/debug/
+/app/release/

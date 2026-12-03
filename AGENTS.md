@@ -1,0 +1,43 @@
+# YAMF (fork of reYAMF)
+
+LSPosed module: floating freeform windows on Android 13+. Kotlin, Compose for the
+window chrome, Views for the app list, Hilt + Room in the manager app.
+
+## Run / verify
+
+- Build: `./gradlew assembleRelease` (CI: `.github/workflows/build.yml`, JDK 17, SDK 37)
+- No unit-test suite worth running yet; verify on device.
+- Device check: install, enable module in LSPosed (scope: System Framework),
+  reboot, open a window, scroll inside it, tap back, open sidebar, rotate.
+
+## Invariants
+
+- The window UI MUST run in the app process (`WindowService` / `AppWindow`), never
+  in the hooked system_server process. That split is the whole reason scrolling is
+  smooth; moving it back reintroduces jank.
+- Every motion event goes through `injectionChannel` and is injected on the IO
+  coroutine. Never call `injectInputEvent` on the main thread.
+- Overlay windows that are closed must be removed or made non-touchable. An
+  always-on invisible strip eats touches and blocks permission dialogs.
+- `mutate`-style helpers are not used here; Room writes go through the repository.
+
+## Gotchas
+
+- `KEYCODE_BACK` / `KEYCODE_HOME` injection needs `setDisplayId` via reflection;
+  the field is hidden API, so a wrong `argTypes` silently no-ops.
+- Release builds are minified. New reflection targets need a proguard keep rule.
+- The module is bound to the installed APK version: changing the module while
+  windows are open can crash the system. Reboot after install.
+- `compileSdk = 37` needs the platform installed in CI (`sdkmanager
+  "platforms;android-37"`).
+- Signing key lives in GitHub secrets (`KEYSTORE_B64`, `KEYSTORE_PASSWORD`);
+  a local copy is in `/home/admin/yamf/keystore/` on the VPS. Never commit it.
+
+## Boundaries
+
+- `xposed/hook/*` and `xposed/compat/*` are upstream plumbing. Change only when a
+  slice needs it, and state why.
+- `manager/core/*` (Room, Hilt modules) is upstream. Prefer adding a use case over
+  editing the data layer.
+- Do not change `applicationId` without a full grep for `com.mja.reyamf` (the
+  package name appears in `ActivityStarterHook.kt:217` and the manifest).
