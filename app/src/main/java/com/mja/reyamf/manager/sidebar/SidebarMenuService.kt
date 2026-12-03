@@ -145,9 +145,18 @@ class SidebarMenuService : LifecycleService() {
         val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY)
         val rotation = display?.rotation ?: Surface.ROTATION_0
         val isLandscape = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
-        val position = if (!isLandscape) config.portraitY else config.landscapeY
-        yOffsetPx = (Resources.getSystem().displayMetrics.heightPixels / 2 + position) -
-                (config.sidebarPillHeight * resources.displayMetrics.density).toInt()
+        val density = resources.displayMetrics.density
+        val screenHeight = Resources.getSystem().displayMetrics.heightPixels
+        yOffsetPx = if (isLandscape) {
+            // Landscape has little height to spare: centre the panel instead of following the
+            // pill, which would push a bottom-anchored panel off the bottom edge. The side
+            // (left/right) still follows the pill.
+            val panelHeight = (config.sidebarHeight * density).toInt()
+            ((screenHeight - panelHeight) / 2).coerceAtLeast(0)
+        } else {
+            (screenHeight / 2 + config.portraitY) -
+                    (config.sidebarPillHeight * density).toInt()
+        }
     }
 
     /**
