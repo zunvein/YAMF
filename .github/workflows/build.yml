@@ -34,7 +34,8 @@ jobs:
           fi
           echo "sdkmanager: $SDKM (ANDROID_HOME=${ANDROID_HOME:-unset})"
           yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" "platforms;android-37" "platform-tools"
+          "$SDKM" "platforms;android-37.0" "platform-tools"
+          ls -1 "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platforms"
 
       - uses: gradle/actions/setup-gradle@v4
 
