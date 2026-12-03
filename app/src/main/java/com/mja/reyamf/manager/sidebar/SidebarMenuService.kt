@@ -57,7 +57,9 @@ class SidebarMenuService : LifecycleService() {
     private lateinit var composeView: ComposeView
 
     private val sidebarApps = mutableStateListOf<AppInfo>()
+    private val allApps = mutableStateListOf<AppInfo>()
     private var isLoading by mutableStateOf(true)
+    private var isLoadingAllApps by mutableStateOf(true)
     private var yOffsetPx by mutableIntStateOf(0)
     private var isRightSide by mutableStateOf(false)
 
@@ -99,6 +101,11 @@ class SidebarMenuService : LifecycleService() {
                         yOffsetPx = yOffsetPx,
                         panelWidthDp = config.sidebarWidth,
                         panelHeightDp = config.sidebarHeight,
+                        allApps = allApps,
+                        isLoadingAllApps = isLoadingAllApps,
+                        onPin = { appInfo ->
+                            iReyamfRepository.insertAppInfo(appInfo)
+                        },
                         onAppClick = { appInfo ->
                             handleAppClick(appInfo)
                         },
@@ -127,7 +134,8 @@ class SidebarMenuService : LifecycleService() {
         }
 
         windowManager.addView(composeView, params)
-        loadSidebarApps()
+        observePinned()
+        loadAllApps()
     }
 
     private fun updatePosition() {
@@ -140,31 +148,40 @@ class SidebarMenuService : LifecycleService() {
                 (config.sidebarPillHeight * resources.displayMetrics.density).toInt()
     }
 
-    private fun loadSidebarApps() {
-        isLoading = true
-        lifecycleScope.launch(Dispatchers.IO) {
-            val savedApps = iReyamfRepository.getAppInfoList().first()
-            val receivedApps = mutableListOf<AppInfo>()
+    /**
+     * Collect the Room flow instead of taking one snapshot. Pinning an app anywhere (the
+     * picker, the app list) now shows up in the panel immediately, in pin order.
+     */
+    private fun observePinned() {
+        lifecycleScope.launch {
+            runCatching {
+                iReyamfRepository.getAppInfoList().collect { list ->
+                    sidebarApps.clear()
+                    sidebarApps.addAll(list)
+                    isLoading = false
+                }
+            }.onFailure {
+                Log.w(TAG, "pinned apps flow failed", it)
+                isLoading = false
+            }
+        }
+    }
 
+    private fun loadAllApps() {
+        isLoadingAllApps = true
+        runCatching {
             YAMFManagerProxy.getAppListAsync(object : IAppListCallback.Stub() {
                 override fun onAppListReceived(appList: MutableList<AppInfo>) {
-                    receivedApps.addAll(appList)
+                    lifecycleScope.launch(Dispatchers.Main) { allApps.addAll(appList) }
                 }
 
                 override fun onAppListFinished() {
-                    lifecycleScope.launch(Dispatchers.Main) {
-                        val commonApps = savedApps.filter { app1 ->
-                            receivedApps.any { app2 ->
-                                app1.userId == app2.userId &&
-                                    app1.activityInfo.componentName == app2.activityInfo.componentName
-                            }
-                        }
-                        sidebarApps.clear()
-                        sidebarApps.addAll(commonApps)
-                        isLoading = false
-                    }
+                    lifecycleScope.launch(Dispatchers.Main) { isLoadingAllApps = false }
                 }
             })
+        }.onFailure {
+            Log.w(TAG, "app list failed", it)
+            isLoadingAllApps = false
         }
     }
 

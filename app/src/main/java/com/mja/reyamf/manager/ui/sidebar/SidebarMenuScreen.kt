@@ -61,6 +61,7 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -81,6 +82,9 @@ fun SidebarMenuScreen(
     yOffsetPx: Int,
     panelWidthDp: Int,
     panelHeightDp: Int,
+    allApps: List<AppInfo>,
+    isLoadingAllApps: Boolean,
+    onPin: (AppInfo) -> Unit,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
     onOpenAppList: () -> Unit,
@@ -89,6 +93,10 @@ fun SidebarMenuScreen(
     onDismiss: () -> Unit
 ) {
     var showExtraTools by remember { mutableStateOf(false) }
+    var showPicker by remember { mutableStateOf(false) }
+    val pinnedKeys = remember(apps) {
+        apps.map { "${it.userId}_${it.activityInfo.componentName.flattenToString()}" }.toSet()
+    }
     var isVisible by remember { mutableStateOf(false) }
     var isClosing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -146,17 +154,33 @@ fun SidebarMenuScreen(
                 verticalAlignment = Alignment.Top
             ) {
                 if (isRightSide) {
-                    // If right-aligned, Extra Tools appears to the left of the main sidebar
-                    AnimatedVisibility(
-                        visible = showExtraTools,
-                        enter = fadeIn(tween(200)) + slideInHorizontally(tween(200)) { it },
-                        exit = fadeOut(tween(200)) + slideOutHorizontally(tween(200)) { it }
-                    ) {
-                        ExtraToolsCard(
-                            onKillSidebar = { animateAndRun(onKillSidebar) },
-                            onCurrentToWindow = { animateAndRun(onCurrentToWindow) },
-                            onOpenAppList = { animateAndRun(onOpenAppList) }
+                    // Right side: extra cards sit to the left of the main card
+                    if (showPicker) {
+                        PickerCard(
+                            apps = allApps,
+                            isLoading = isLoadingAllApps,
+                            pinnedKeys = pinnedKeys,
+                            heightDp = panelHeightDp,
+                            onToggle = { app ->
+                                if (pinnedKeys.contains("${app.userId}_${app.activityInfo.componentName.flattenToString()}")) {
+                                    onAppLongClick(app)
+                                } else {
+                                    onPin(app)
+                                }
+                            }
                         )
+                    } else {
+                        AnimatedVisibility(
+                            visible = showExtraTools,
+                            enter = fadeIn(tween(200)) + slideInHorizontally(tween(200)) { it },
+                            exit = fadeOut(tween(200)) + slideOutHorizontally(tween(200)) { it }
+                        ) {
+                            ExtraToolsCard(
+                                onKillSidebar = { animateAndRun(onKillSidebar) },
+                                onCurrentToWindow = { animateAndRun(onCurrentToWindow) },
+                                onOpenAppList = { animateAndRun(onOpenAppList) }
+                            )
+                        }
                     }
 
                     MainSidebarCard(
@@ -164,34 +188,62 @@ fun SidebarMenuScreen(
                         isLoading = isLoading,
                         widthDp = panelWidthDp,
                         heightDp = panelHeightDp,
-                        onToggleExtraTools = { showExtraTools = !showExtraTools },
-                        onOpenAppList = { animateAndRun(onOpenAppList) },
+                        onToggleExtraTools = {
+                            showExtraTools = !showExtraTools
+                            if (showExtraTools) showPicker = false
+                        },
+                        onTogglePicker = {
+                            showPicker = !showPicker
+                            if (showPicker) showExtraTools = false
+                        },
                         onAppClick = { appInfo -> animateAndRun { onAppClick(appInfo) } },
                         onAppLongClick = onAppLongClick
                     )
                 } else {
-                    // If left-aligned, Main Sidebar is on left, Extra Tools to its right
+                    // Left side: main card first, extra cards to its right
                     MainSidebarCard(
                         apps = apps,
                         isLoading = isLoading,
                         widthDp = panelWidthDp,
                         heightDp = panelHeightDp,
-                        onToggleExtraTools = { showExtraTools = !showExtraTools },
-                        onOpenAppList = { animateAndRun(onOpenAppList) },
+                        onToggleExtraTools = {
+                            showExtraTools = !showExtraTools
+                            if (showExtraTools) showPicker = false
+                        },
+                        onTogglePicker = {
+                            showPicker = !showPicker
+                            if (showPicker) showExtraTools = false
+                        },
                         onAppClick = { appInfo -> animateAndRun { onAppClick(appInfo) } },
                         onAppLongClick = onAppLongClick
                     )
 
-                    AnimatedVisibility(
-                        visible = showExtraTools,
-                        enter = fadeIn(tween(200)) + slideInHorizontally(tween(200)) { -it },
-                        exit = fadeOut(tween(200)) + slideOutHorizontally(tween(200)) { -it }
-                    ) {
-                        ExtraToolsCard(
-                            onKillSidebar = { animateAndRun(onKillSidebar) },
-                            onCurrentToWindow = { animateAndRun(onCurrentToWindow) },
-                            onOpenAppList = { animateAndRun(onOpenAppList) }
+                    if (showPicker) {
+                        PickerCard(
+                            apps = allApps,
+                            isLoading = isLoadingAllApps,
+                            pinnedKeys = pinnedKeys,
+                            heightDp = panelHeightDp,
+                            onToggle = { app ->
+                                if (pinnedKeys.contains("${app.userId}_${app.activityInfo.componentName.flattenToString()}")) {
+                                    onAppLongClick(app)
+                                } else {
+                                    onPin(app)
+                                }
+                            }
                         )
+                    } else {
+                        AnimatedVisibility(
+                            visible = showExtraTools,
+                            enter = fadeIn(tween(200)) + slideInHorizontally(tween(200)) { -it },
+                            exit = fadeOut(tween(200)) + slideOutHorizontally(tween(200)) { -it }
+                        ) {
+                            ExtraToolsCard(
+                                onKillSidebar = { animateAndRun(onKillSidebar) },
+                                onCurrentToWindow = { animateAndRun(onCurrentToWindow) },
+                                onOpenAppList = { animateAndRun(onOpenAppList) }
+                            )
+                        }
                     }
                 }
             }
@@ -206,7 +258,7 @@ private fun MainSidebarCard(
     widthDp: Int,
     heightDp: Int,
     onToggleExtraTools: () -> Unit,
-    onOpenAppList: () -> Unit,
+    onTogglePicker: () -> Unit,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit
 ) {
@@ -293,7 +345,7 @@ private fun MainSidebarCard(
             }
 
             IconButton(
-                onClick = onOpenAppList,
+                onClick = onTogglePicker,
                 modifier = Modifier.size(38.dp)
             ) {
                 Icon(
@@ -435,6 +487,121 @@ private fun SidebarAppItem(
                 )
             }
         }
+    }
+}
+
+/**
+ * Compact app picker: every launchable app, tap to pin or unpin. Pinning writes to Room and
+ * the panel is collecting the same flow, so the icon appears in the sidebar immediately.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PickerCard(
+    apps: List<AppInfo>,
+    isLoading: Boolean,
+    pinnedKeys: Set<String>,
+    heightDp: Int,
+    onToggle: (AppInfo) -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .width(200.dp)
+            .height(heightDp.dp),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+    ) {
+        if (isLoading) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(28.dp),
+                    strokeWidth = 3.dp
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                items(
+                    apps,
+                    key = { "${it.userId}_${it.activityInfo.componentName.flattenToString()}" }
+                ) { app ->
+                    PickerRow(
+                        app = app,
+                        pinned = pinnedKeys.contains(
+                            "${app.userId}_${app.activityInfo.componentName.flattenToString()}"
+                        ),
+                        onClick = { onToggle(app) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PickerRow(app: AppInfo, pinned: Boolean, onClick: () -> Unit) {
+    val context = LocalContext.current
+    var iconDrawable by remember(app) { mutableStateOf<Drawable?>(null) }
+    val label = remember(app) {
+        runCatching {
+            context.packageManager.getApplicationLabel(
+                context.packageManager.getApplicationInfo(app.activityInfo.packageName, 0)
+            ).toString()
+        }.getOrDefault(app.activityInfo.packageName)
+    }
+    LaunchedEffect(app) {
+        iconDrawable = withContext(Dispatchers.IO) {
+            runCatching {
+                context.packageManager.getActivityIcon(app.activityInfo.componentName)
+            }.getOrNull()
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .combinedClickable(onClick = onClick, onLongClick = null)
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val bitmap = remember(iconDrawable) { iconDrawable?.toBitmap(96, 96)?.asImageBitmap() }
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(28.dp)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            painter = painterResource(
+                if (pinned) R.drawable.ic_round_check_circle_24 else R.drawable.ic_add_24
+            ),
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = if (pinned) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
