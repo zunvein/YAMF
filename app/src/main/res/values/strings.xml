@@ -56,14 +56,6 @@
     <string name="launch_sidebar">Launch sidebar</string>
     <string name="reduce_dpi">Reduce DPI</string>
     <string name="sidebar_transparency">Sidebar Transparency</string>
-    <string name="sidebar_width">Sidebar width</string>
-    <string name="sidebar_handle_width">Edge handle width</string>
-    <string name="sidebar_show_labels">Show app names</string>
-    <string name="sidebar_search_hint">Search apps</string>
-    <string name="sidebar_pinned">Pinned</string>
-    <string name="sidebar_all_apps">All apps</string>
-    <string name="sidebar_add_apps">Add</string>
-    <string name="sidebar_no_pinned">No pinned apps yet</string>
     <string name="_80">80</string>
     <string name="window_rounded_corner">Window Rounded Corner</string>
     <string name="_20">20</string>

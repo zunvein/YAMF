@@ -41,6 +41,10 @@
             android:name=".manager.applist.AppListWindow"
             android:enabled="true"
             android:exported="true" />
+        <service
+            android:name=".manager.sidebar.SidebarMenuService"
+            android:foregroundServiceType="systemExempted"
+            android:enabled="true" />
 
         <provider
             android:name=".manager.providers.ServiceProvider"

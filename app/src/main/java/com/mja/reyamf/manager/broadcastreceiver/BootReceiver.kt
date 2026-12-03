@@ -10,6 +10,7 @@ import com.mja.reyamf.common.model.Config
 import com.mja.reyamf.manager.applist.AppListWindow
 import com.mja.reyamf.manager.services.YAMFManagerProxy
 import com.mja.reyamf.manager.sidebar.Action
+import com.mja.reyamf.manager.sidebar.SidebarMenuService
 import com.mja.reyamf.manager.sidebar.SidebarService
 
 class BootReceiver : BroadcastReceiver() {

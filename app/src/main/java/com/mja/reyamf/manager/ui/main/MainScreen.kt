@@ -358,60 +358,6 @@ private fun SidebarCard(
                             valueRange = 0f..255f
                         )
                     }
-
-                    var sidebarWidth by remember(config.sidebarWidth) {
-                        mutableFloatStateOf(config.sidebarWidth.toFloat())
-                    }
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(stringResource(R.string.sidebar_width))
-                            Text("${sidebarWidth.toInt()} dp")
-                        }
-                        Slider(
-                            value = sidebarWidth,
-                            onValueChange = { sidebarWidth = it },
-                            onValueChangeFinished = {
-                                viewModel.setSidebarWidth(sidebarWidth.toInt())
-                            },
-                            valueRange = 160f..460f
-                        )
-                    }
-
-                    var handleWidth by remember(config.sidebarHandleWidth) {
-                        mutableFloatStateOf(config.sidebarHandleWidth.toFloat())
-                    }
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(stringResource(R.string.sidebar_handle_width))
-                            Text("${handleWidth.toInt()} dp")
-                        }
-                        Slider(
-                            value = handleWidth,
-                            onValueChange = { handleWidth = it },
-                            onValueChangeFinished = {
-                                viewModel.setSidebarHandleWidth(handleWidth.toInt())
-                            },
-                            valueRange = 6f..32f
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(stringResource(R.string.sidebar_show_labels))
-                        Switch(
-                            checked = config.sidebarShowLabels,
-                            onCheckedChange = viewModel::setSidebarShowLabels
-                        )
-                    }
                 }
             }
         }
