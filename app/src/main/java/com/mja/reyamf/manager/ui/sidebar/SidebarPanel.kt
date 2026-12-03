@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import com.mja.reyamf.R
 import com.mja.reyamf.common.model.AppInfo
+import com.mja.reyamf.xposed.utils.componentName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
