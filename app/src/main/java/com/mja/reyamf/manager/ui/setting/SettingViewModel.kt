@@ -41,6 +41,14 @@ class SettingViewModel @Inject constructor(
 
     fun setDefaultWindowHeight(height: Int) = updateConfig { it.copy(defaultWindowHeight = height) }
 
+    fun setDefaultWindowWidthLandscape(width: Int) =
+        updateConfig { it.copy(defaultWindowWidthLandscape = width) }
+
+    fun setDefaultWindowHeightLandscape(height: Int) =
+        updateConfig { it.copy(defaultWindowHeightLandscape = height) }
+
+    fun setReduceDpiLandscape(dpi: Int) = updateConfig { it.copy(reduceDpiLandscape = dpi) }
+
     fun setReduceDpi(dpi: Int) = updateConfig { it.copy(reduceDPI = dpi) }
 
     fun setLaunchMethod(index: Int) = updateConfig { it.copy(windowfy = index) }

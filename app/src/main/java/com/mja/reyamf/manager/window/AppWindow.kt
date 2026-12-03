@@ -145,7 +145,7 @@ class AppWindow(
     private var newDpi = calculateDpi(
         config.defaultWindowWidth, config.defaultWindowHeight,
         calculateScreenInches(config.defaultWindowWidth, config.defaultWindowHeight)
-    ) - config.reduceDPI
+    ) - reduceDpiFor(orientation)
     private var originalWidthPx: Int = 0
     private var originalHeightPx: Int = 0
     private var isResize: Boolean = true
@@ -247,8 +247,15 @@ class AppWindow(
             y = 0
         }
 
-        originalWidthPx = config.defaultWindowWidth.dpToPx().toInt()
-        originalHeightPx = config.defaultWindowHeight.dpToPx().toInt()
+        val defaultW = if (orientation == 1) config.defaultWindowWidthLandscape else config.defaultWindowWidth
+        val defaultH = if (orientation == 1) config.defaultWindowHeightLandscape else config.defaultWindowHeight
+        windowWidthDp = defaultW.dp
+        windowHeightDp = defaultH.dp
+        previewWidthDp = defaultW.dp
+        previewHeightDp = defaultH.dp
+        newDpi = calculateDpi(defaultW, defaultH, calculateScreenInches(defaultW, defaultH)) - reduceDpiFor(orientation)
+        originalWidthPx = defaultW.dpToPx().toInt()
+        originalHeightPx = defaultH.dpToPx().toInt()
 
         val owner = OverlayLifecycleOwner()
         lifecycleOwner = owner
@@ -309,7 +316,7 @@ class AppWindow(
                             updateWindowLayoutSize()
                             val wPx = previewWidthDp.value.dpToPx().toInt()
                             val hPx = previewHeightDp.value.dpToPx().toInt()
-                            val targetDpi = calculateDpi(wPx, hPx, calculateScreenInches(wPx, hPx)) - config.reduceDPI
+                            val targetDpi = calculateDpi(wPx, hPx, calculateScreenInches(wPx, hPx)) - reduceDpiFor(orientation)
                             if (surfaceView is TextureView) {
                                 (surfaceView as TextureView).surfaceTexture?.setDefaultBufferSize(wPx, hPx)
                             }
@@ -588,7 +595,7 @@ class AppWindow(
             if (!isDestroyed && isMini) {
                 val wPx = (previewWidthDp.value / 2).dpToPx().toInt()
                 val hPx = (previewHeightDp.value / 2).dpToPx().toInt()
-//                val dpi = calculateDpi(wPx, hPx, calculateScreenInches(wPx, hPx)) - config.reduceDPI
+//                val dpi = calculateDpi(wPx, hPx, calculateScreenInches(wPx, hPx)) - reduceDpiFor(orientation)
 //                if (surfaceView is TextureView) {
 //                    (surfaceView as TextureView).surfaceTexture?.setDefaultBufferSize(wPx, hPx)
 //                }
@@ -610,7 +617,7 @@ class AppWindow(
             if (!isDestroyed && !isMini) {
                 val wPx = previewWidthDp.value.dpToPx().toInt()
                 val hPx = previewHeightDp.value.dpToPx().toInt()
-//                val dpi = calculateDpi(wPx, hPx, calculateScreenInches(wPx, hPx)) - config.reduceDPI
+//                val dpi = calculateDpi(wPx, hPx, calculateScreenInches(wPx, hPx)) - reduceDpiFor(orientation)
 //                if (surfaceView is TextureView) {
 //                    (surfaceView as TextureView).surfaceTexture?.setDefaultBufferSize(wPx, hPx)
 //                }
@@ -682,6 +689,10 @@ class AppWindow(
         }
     }
 
+    /** DPI reduction for the current orientation. Landscape games usually want a different one. */
+    private fun reduceDpiFor(orientation: Int): Int =
+        if (orientation == 1) config.reduceDpiLandscape else config.reduceDPI
+
     fun resetWindow() {
         showWindow()
         params.x = 0
@@ -694,7 +705,7 @@ class AppWindow(
         windowManager.updateViewLayout(composeView, params)
         val width = 200.dpToPx().toInt()
         val height = 300.dpToPx().toInt()
-        val targetDpi = calculateDpi(width, height, calculateScreenInches(width, height)) - config.reduceDPI
+        val targetDpi = calculateDpi(width, height, calculateScreenInches(width, height)) - reduceDpiFor(orientation)
         YAMFManagerProxy.resizeVirtualDisplay(displayId, width, height, targetDpi)
     }
 
@@ -795,6 +806,7 @@ class AppWindow(
     }
 
     fun rotate(rotation: Int) {
+        orientation = if (rotation == 1 || rotation == 3) 1 else 0
         if (rotation == 1 || rotation == 3) {
             val t = halfHeight
             halfHeight = halfWidth
@@ -811,13 +823,13 @@ class AppWindow(
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
         if (!isMini && !isCollapsed) {
-            newDpi = calculateDpi(width, height, calculateScreenInches(width, height)) - config.reduceDPI
+            newDpi = calculateDpi(width, height, calculateScreenInches(width, height)) - reduceDpiFor(orientation)
             YAMFManagerProxy.resizeVirtualDisplay(displayId, width, height, newDpi)
             surface.setDefaultBufferSize(width, height)
             halfWidth = width % 2
             halfHeight = height % 2
         } else {
-            newDpi = calculateDpi(width, height, calculateScreenInches(width, height)) - config.reduceDPI
+            newDpi = calculateDpi(width, height, calculateScreenInches(width, height)) - reduceDpiFor(orientation)
             YAMFManagerProxy.resizeVirtualDisplay(displayId, width * 2 + halfWidth, height * 2 + halfHeight, newDpi)
             surface.setDefaultBufferSize(width * 2 + halfWidth, height * 2 + halfHeight)
         }
@@ -829,7 +841,7 @@ class AppWindow(
     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
         if (isResizingLayout || isAnimatingSize || isCollapsed || isMini) return
         if (isResize) {
-            newDpi = calculateDpi(width, height, calculateScreenInches(width, height)) - config.reduceDPI
+            newDpi = calculateDpi(width, height, calculateScreenInches(width, height)) - reduceDpiFor(orientation)
             YAMFManagerProxy.resizeVirtualDisplay(displayId, width, height, newDpi)
             surface.setDefaultBufferSize(width, height)
             halfWidth = width % 2
@@ -900,7 +912,7 @@ class AppWindow(
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         if (isResizingLayout || isAnimatingSize || isCollapsed || isMini) return
-        newDpi = calculateDpi(width, height, calculateScreenInches(width, height)) - config.reduceDPI
+        newDpi = calculateDpi(width, height, calculateScreenInches(width, height)) - reduceDpiFor(orientation)
         YAMFManagerProxy.resizeVirtualDisplay(displayId, width, height, newDpi)
     }
 

@@ -836,16 +836,16 @@ object YAMFManager : IYAMFManager.Stub() {
         runMain {
             pendingStartCmds.remove(displayId)
             displayPackages.remove(displayId)
-            // Hand anything still running on this display back to the main display before
-            // the VirtualDisplay goes away. Releasing it with live root tasks orphans them:
-            // the app shows up in recents but cannot be launched from the launcher or the
-            // sidebar, and if it does come back it keeps the old freeform bounds.
+            // Closing a window means closing the app: finish the root tasks that were
+            // created for it. Moving them to display 0 instead made Close look like
+            // "send this app to fullscreen". Tasks are removed before the VirtualDisplay
+            // is released, so nothing is left orphaned on a dead display.
             runCatching {
                 Instances.activityTaskManager.getAllRootTaskInfosOnDisplay(displayId)
                     .forEach { task ->
-                        Instances.activityTaskManager.moveRootTaskToDisplay(task.taskId, 0)
+                        Instances.activityTaskManager.removeTask(task.taskId)
                     }
-            }.onFailure { log(TAG, "destroyWindow: failed to move tasks to display 0", it) }
+            }.onFailure { log(TAG, "destroyWindow: failed to finish tasks", it) }
             sessions.remove(displayId)?.release()
             removeWindow(displayId)
         }

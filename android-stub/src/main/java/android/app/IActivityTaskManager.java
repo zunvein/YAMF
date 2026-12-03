@@ -18,6 +18,8 @@ public interface IActivityTaskManager extends IInterface {
 
     List<ActivityTaskManager.RootTaskInfo> getAllRootTaskInfosOnDisplay(int displayId) throws RemoteException;
 
+    boolean removeTask(int taskId) throws RemoteException;
+
     abstract class Stub extends Binder implements IActivityTaskManager {
         public static IActivityTaskManager asInterface(IBinder obj) {
             throw new UnsupportedOperationException();

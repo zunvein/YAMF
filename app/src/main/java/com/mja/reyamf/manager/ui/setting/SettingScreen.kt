@@ -195,6 +195,53 @@ fun SettingScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    var landscapeWidthText by remember(config.defaultWindowWidthLandscape) {
+                        mutableStateOf(config.defaultWindowWidthLandscape.toString())
+                    }
+                    var landscapeHeightText by remember(config.defaultWindowHeightLandscape) {
+                        mutableStateOf(config.defaultWindowHeightLandscape.toString())
+                    }
+
+                    OutlinedTextField(
+                        value = landscapeWidthText,
+                        onValueChange = {
+                            landscapeWidthText = it
+                            it.toIntOrNull()?.let(viewModel::setDefaultWindowWidthLandscape)
+                        },
+                        label = { Text("Landscape width") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = landscapeHeightText,
+                        onValueChange = {
+                            landscapeHeightText = it
+                            it.toIntOrNull()?.let(viewModel::setDefaultWindowHeightLandscape)
+                        },
+                        label = { Text("Landscape height") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                var reduceDpiLandscapeText by remember(config.reduceDpiLandscape) {
+                    mutableStateOf(config.reduceDpiLandscape.toString())
+                }
+                OutlinedTextField(
+                    value = reduceDpiLandscapeText,
+                    onValueChange = {
+                        reduceDpiLandscapeText = it
+                        it.toIntOrNull()?.let(viewModel::setReduceDpiLandscape)
+                    },
+                    label = { Text(stringResource(R.string.reduce_dpi_landscape)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             SettingsSection(title = stringResource(R.string.settings)) {

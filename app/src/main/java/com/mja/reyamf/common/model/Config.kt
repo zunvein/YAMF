@@ -25,6 +25,11 @@ data class Config(
     var showImeInWindow: Boolean = false,
     var defaultWindowWidth: Int = 280,
     var defaultWindowHeight: Int = 380,
+    /** Default window size while the device is in landscape. */
+    var defaultWindowWidthLandscape: Int = 380,
+    var defaultWindowHeightLandscape: Int = 280,
+    /** DPI reduction applied to landscape windows. */
+    var reduceDpiLandscape: Int = 50,
     var hookLauncher: HookLauncher = HookLauncher(),
     var showForceShowIME: Boolean = false,
     var portraitY: Int = 0,
