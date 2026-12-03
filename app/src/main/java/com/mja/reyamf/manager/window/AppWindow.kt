@@ -24,6 +24,7 @@ import android.util.Log
 import android.view.Display
 import android.view.Gravity
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -107,8 +108,6 @@ class AppWindow(
 
     lateinit var surfaceView: View
     private lateinit var composeView: ComposeView
-    private lateinit var leftBackGesture: View
-    private lateinit var rightBackGesture: View
 
     private val surfaceOnTouchListener = SurfaceOnTouchListener()
     private val surfaceOnGenericMotionListener = SurfaceOnGenericMotionListener()
@@ -132,6 +131,7 @@ class AppWindow(
     private var gpuBlurRadiusPx = 0f
 
     private var taskIcon by mutableStateOf<Bitmap?>(null)
+    private var taskLabel by mutableStateOf("")
     private var windowWidthDp by mutableStateOf(config.defaultWindowWidth.dp)
     private var windowHeightDp by mutableStateOf(config.defaultWindowHeight.dp)
     private var previewWidthDp by mutableStateOf(config.defaultWindowWidth.dp)
@@ -149,7 +149,6 @@ class AppWindow(
     private var originalHeightPx: Int = 0
     private var isResize: Boolean = true
     private var params = WindowManager.LayoutParams()
-    private var paramsBg = WindowManager.LayoutParams()
     private var lastClickTime = 0L
     private val DOUBLE_CLICK_TIME_DELTA: Long = 300
     private var isDestroyed = false
@@ -251,33 +250,6 @@ class AppWindow(
             x = cascadeOffset
         }
 
-        paramsBg = WindowManager.LayoutParams(
-            20.dpToPx().toInt(),
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            gravity = Gravity.START or Gravity.TOP
-        }
-
-        leftBackGesture = View(themedContext)
-        windowManager.addView(leftBackGesture, paramsBg)
-
-        val paramsBgR = WindowManager.LayoutParams(
-            20.dpToPx().toInt(),
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            gravity = Gravity.END or Gravity.TOP
-        }
-        rightBackGesture = View(themedContext)
-        windowManager.addView(rightBackGesture, paramsBgR)
-
         originalWidthPx = config.defaultWindowWidth.dpToPx().toInt()
         originalHeightPx = config.defaultWindowHeight.dpToPx().toInt()
 
@@ -299,45 +271,25 @@ class AppWindow(
                         surfaceView = surfaceView,
                         isCollapsed = isCollapsed,
                         isMini = isMini,
-                        isSuperShown = isSuperShown,
                         isClosing = isClosing,
-                        blurBitmap = blurBitmap,
-                        gpuBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && surfaceView is TextureView,
                         taskIcon = taskIcon,
+                        taskLabel = taskLabel,
                         windowWidthDp = previewWidthDp,
                         windowHeightDp = previewHeightDp,
                         cornerRadiusDp = config.windowRoundedCorner.dp,
-                        orientation = orientation,
-                        onExpand = {
-                            isCollapsed = false
-                            leftBackGesture.visibility = View.VISIBLE
-                            rightBackGesture.visibility = View.VISIBLE
-                            updateWindowLayoutSize()
-                        },
-                        onMiniRestore = {
-                            restoreMini()
-                        },
-                        onCloseSuper = {
-                            hideSuperLayout()
+                        onBack = {
+                            YAMFManagerProxy.injectKeyEvent(displayId, KeyEvent.KEYCODE_BACK)
                         },
                         onMinimize = {
-                            hideSuperLayout {
-                                startMinimize()
-                            }
+                            startMinimize()
                         },
                         onFullscreen = {
-                            hideSuperLayout {
-                                YAMFManagerProxy.moveToFullscreen(displayId)
-                                performClose()
-                            }
+                            YAMFManagerProxy.moveToFullscreen(displayId)
+                            performClose()
                         },
                         onCollapse = {
-                            hideSuperLayout {
-                                isCollapsed = true
-                                leftBackGesture.visibility = View.GONE
-                                rightBackGesture.visibility = View.GONE
-                                updateWindowLayoutSize()
-                            }
+                            isCollapsed = true
+                            updateWindowLayoutSize()
                         },
                         onClose = {
                             performClose()
@@ -366,8 +318,8 @@ class AppWindow(
                             }
                             YAMFManagerProxy.resizeVirtualDisplay(displayId, wPx, hPx, targetDpi)
                         },
-                        onSuperTouch = { event, inMenuZone ->
-                            handleSuperBarTouch(event, inMenuZone)
+                        onBarTouch = { event ->
+                            handleBarTouch(event)
                             moveToTopIfNeed(event)
                             true
                         }
@@ -631,8 +583,6 @@ class AppWindow(
         sizeAnimationJob?.cancel()
         isAnimatingSize = true
         isMini = true
-        leftBackGesture.visibility = View.GONE
-        rightBackGesture.visibility = View.GONE
         updateWindowLayoutSize()
 
         sizeAnimationJob = CoroutineScope(Dispatchers.Main).launch {
@@ -655,8 +605,6 @@ class AppWindow(
         sizeAnimationJob?.cancel()
         isAnimatingSize = true
         isMini = false
-        leftBackGesture.visibility = View.VISIBLE
-        rightBackGesture.visibility = View.VISIBLE
         updateWindowLayoutSize()
 
         sizeAnimationJob = CoroutineScope(Dispatchers.Main).launch {
@@ -707,8 +655,6 @@ class AppWindow(
 
         runCatching { context.unregisterReceiver(broadcastReceiver) }
         runCatching { windowManager.removeView(composeView) }
-        runCatching { windowManager.removeView(leftBackGesture) }
-        runCatching { windowManager.removeView(rightBackGesture) }
         YAMFManagerProxy.destroyWindow(displayId)
         lifecycleOwner?.destroy()
         lifecycleOwner = null
@@ -726,10 +672,7 @@ class AppWindow(
     private fun computeTargetWindowWidthPx(): Int {
         return when {
             isCollapsed || isMini -> WindowManager.LayoutParams.WRAP_CONTENT
-            else -> {
-                val extraSideBarDp = if (orientation == 1) 25f else 0f
-                (previewWidthDp.value + extraSideBarDp + 4f).dpToPx().toInt()
-            }
+            else -> (previewWidthDp.value + 4f).dpToPx().toInt()
         }
     }
 
@@ -769,11 +712,6 @@ class AppWindow(
     private fun bringViewsToFront() {
         if (isDestroyed) return
         runCatching {
-            windowManager.removeViewImmediate(leftBackGesture)
-            windowManager.removeViewImmediate(rightBackGesture)
-            windowManager.addView(leftBackGesture, leftBackGesture.layoutParams)
-            windowManager.addView(rightBackGesture, rightBackGesture.layoutParams)
-
             isReordering = true
             try {
                 windowManager.removeViewImmediate(composeView)
@@ -820,6 +758,13 @@ class AppWindow(
                 taskIcon = drawable.bitmap
             }
         }
+        if (packageName != null) {
+            taskLabel = runCatching {
+                context.packageManager.getApplicationLabel(
+                    context.packageManager.getApplicationInfo(packageName, 0)
+                ).toString()
+            }.getOrDefault(taskLabel)
+        }
     }
 
     fun onTopDisplayChanged(topDisplayId: Int) {
@@ -827,13 +772,6 @@ class AppWindow(
         isTop = (topDisplayId == displayId)
         if (!wasTop && isTop) {
             scheduleBringViewsToFront()
-        }
-        if (isMini || isCollapsed || !isTop) {
-            leftBackGesture.visibility = View.GONE
-            rightBackGesture.visibility = View.GONE
-        } else {
-            leftBackGesture.visibility = View.VISIBLE
-            rightBackGesture.visibility = View.VISIBLE
         }
     }
 
@@ -919,13 +857,9 @@ class AppWindow(
     inner class SurfaceOnTouchListener : View.OnTouchListener {
         override fun onTouch(v: View, event: MotionEvent): Boolean {
             if (isMini) {
-                handleSuperBarTouch(event, inMenuZone = false)
+                handleBarTouch(event)
                 moveToTopIfNeed(event)
                 return true
-            }
-            if (!isCollapsed && leftBackGesture.visibility != View.VISIBLE) {
-                leftBackGesture.visibility = View.VISIBLE
-                rightBackGesture.visibility = View.VISIBLE
             }
             forwardMotionEvent(event)
             moveToTopIfNeed(event)
@@ -936,8 +870,6 @@ class AppWindow(
     inner class SurfaceOnGenericMotionListener : View.OnGenericMotionListener {
         override fun onGenericMotion(v: View, event: MotionEvent): Boolean {
             if (isMini) return true
-            leftBackGesture.visibility = View.VISIBLE
-            rightBackGesture.visibility = View.VISIBLE
             forwardMotionEvent(event)
             return true
         }
@@ -970,8 +902,8 @@ class AppWindow(
     private var yAnimation: FlingAnimation? = null
     private var velocityTracker: VelocityTracker? = null
 
-    /** Handles tap (uncollapse / double-tap close) and drag+fling on the window bar. */
-    private fun handleSuperBarTouch(event: MotionEvent, inMenuZone: Boolean) {
+    /** Drag and fling from the title bar. The bar's own buttons handle taps. */
+    private fun handleBarTouch(event: MotionEvent) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 xAnimation?.cancel()
@@ -981,7 +913,6 @@ class AppWindow(
                 downRawX = event.rawX
                 downRawY = event.rawY
                 isDraggingBar = false
-                menuGesture = inMenuZone
                 velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain()?.apply {
                     addScreenEvent(event)
@@ -1010,24 +941,17 @@ class AppWindow(
                         tracker.computeCurrentVelocity(1000)
                         startFling(tracker.xVelocity, tracker.yVelocity)
                     }
-                } else {
-                    when {
-                        isCollapsed -> {
-                            isCollapsed = false
-                            leftBackGesture.visibility = View.VISIBLE
-                            rightBackGesture.visibility = View.VISIBLE
-                            updateWindowLayoutSize()
-                        }
-                        isMini -> restoreMini()
-                        menuGesture -> handleMenuTap()
-                        else -> handleBarTap()
+                } else when {
+                    isCollapsed -> {
+                        isCollapsed = false
+                        updateWindowLayoutSize()
                     }
+                    isMini -> restoreMini()
                 }
                 tracker?.recycle()
             }
             MotionEvent.ACTION_CANCEL -> {
                 isDraggingBar = false
-                menuGesture = false
                 velocityTracker?.recycle()
                 velocityTracker = null
             }

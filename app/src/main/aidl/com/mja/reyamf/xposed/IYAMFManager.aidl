@@ -51,6 +51,8 @@ interface IYAMFManager {
 
     void injectMotionEvent(int displayId, in MotionEvent event);
 
+    void injectKeyEvent(int displayId, int keyCode);
+
     void moveToFullscreen(int displayId);
 
     void destroyWindow(int displayId);

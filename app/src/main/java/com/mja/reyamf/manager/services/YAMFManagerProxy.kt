@@ -150,6 +150,10 @@ object YAMFManagerProxy : IYAMFManager, DeathRecipient {
         service?.injectMotionEvent(displayId, event)
     }
 
+    override fun injectKeyEvent(displayId: Int, keyCode: Int) {
+        service?.injectKeyEvent(displayId, keyCode)
+    }
+
     override fun moveToFullscreen(displayId: Int) {
         service?.moveToFullscreen(displayId)
     }

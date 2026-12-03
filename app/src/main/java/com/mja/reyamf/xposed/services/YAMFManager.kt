@@ -797,6 +797,23 @@ object YAMFManager : IYAMFManager.Stub() {
         }
     }
 
+    override fun injectKeyEvent(displayId: Int, keyCode: Int) {
+        if (displayId <= 0) return
+        val token = Binder.clearCallingIdentity()
+        try {
+            val now = SystemClock.uptimeMillis()
+            for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                val event = KeyEvent(now, now, action, keyCode, 0).apply {
+                    source = InputDevice.SOURCE_KEYBOARD
+                    invokeMethod("setDisplayId", args(displayId), argTypes(Integer.TYPE))
+                }
+                Instances.inputManager.injectInputEvent(event, 0)
+            }
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
+    }
+
     override fun moveToFullscreen(displayId: Int) {
         val token = Binder.clearCallingIdentity()
         try {
