@@ -115,6 +115,9 @@ class AppWindow(
     private var isMini by mutableStateOf(false)
     private var isHidden by mutableStateOf(false)
     private var isCollapsed by mutableStateOf(false)
+    /** Window offset saved on collapse; the icon drags freely, un-collapsing returns here. */
+    private var collapsedWindowX = 0
+    private var collapsedWindowY = 0
     private var isSuperShown by mutableStateOf(false)
     private var isClosing by mutableStateOf(false)
     private var blurBitmap by mutableStateOf<Bitmap?>(null)
@@ -292,6 +295,8 @@ class AppWindow(
                             performClose()
                         },
                         onCollapse = {
+                            collapsedWindowX = params.x
+                            collapsedWindowY = params.y
                             isCollapsed = true
                             updateWindowLayoutSize()
                         },
@@ -975,7 +980,13 @@ class AppWindow(
                 } else when {
                     isCollapsed -> {
                         isCollapsed = false
+                        // The collapsed icon is its own handle: dragging it must not
+                        // relocate the app window, so un-collapsing returns to the
+                        // offset the window had before it was collapsed.
+                        params.x = collapsedWindowX
+                        params.y = collapsedWindowY
                         updateWindowLayoutSize()
+                        runCatching { windowManager.updateViewLayout(composeView, params) }
                     }
                     isMini -> restoreMini()
                 }
