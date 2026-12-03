@@ -118,6 +118,12 @@ class AppWindow(
     /** Window offset saved on collapse; the icon drags freely, un-collapsing returns here. */
     private var collapsedWindowX = 0
     private var collapsedWindowY = 0
+    /** Last place the user put the collapsed icon (offset from the screen centre). */
+    private var hasIconPosition = false
+    private var iconX = 0
+    private var iconY = 0
+    /** The collapsed icon is a 42dp box plus a 2dp border and 2dp padding on each side. */
+    private val collapsedIconPx: Int get() = 46.dpToPx().toInt()
     private var isSuperShown by mutableStateOf(false)
     private var isClosing by mutableStateOf(false)
     private var blurBitmap by mutableStateOf<Bitmap?>(null)
@@ -311,6 +317,7 @@ class AppWindow(
                             collapsedWindowY = params.y
                             isCollapsed = true
                             updateWindowLayoutSize()
+                            placeCollapsedIcon()
                         },
                         onClose = {
                             performClose()
@@ -818,6 +825,8 @@ class AppWindow(
     fun showWindow() {
         if (!isHidden || isDestroyed || !::composeView.isInitialized) return
         isHidden = false
+        // A window hidden in landscape can land half off the portrait screen.
+        clampToScreen()
         params.alpha = 1f
         params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         runCatching { windowManager.updateViewLayout(composeView, params) }
@@ -859,6 +868,8 @@ class AppWindow(
             delay(260)
             isAnimatingSize = false
             if (!isDestroyed) {
+                clampToScreen()
+                runCatching { windowManager.updateViewLayout(composeView, params) }
                 val wPx = previewWidthDp.value.dpToPx().toInt()
                 val hPx = previewHeightDp.value.dpToPx().toInt()
                 val dpi = calculateDpi(wPx, hPx, calculateScreenInches(wPx, hPx)) - reduceDpiFor(orientation)
@@ -879,6 +890,40 @@ class AppWindow(
             portraitWidthDp = previewWidthDp.value
             portraitHeightDp = previewHeightDp.value
         }
+    }
+
+    /**
+     * Collapsed icon placement: back where the user last dragged it, or, the first time,
+     * on the same screen edge as the sidebar pill. It never lands in the middle of the screen.
+     */
+    private fun placeCollapsedIcon() {
+        if (hasIconPosition) {
+            params.x = iconX
+            params.y = iconY
+        } else {
+            val screenW = context.resources.displayMetrics.widthPixels
+            val edge = ((screenW - collapsedIconPx) / 2).coerceAtLeast(0)
+            params.x = if (config.sidebarPosition) edge else -edge
+            params.y = params.y.coerceIn(-verticalRange(), verticalRange())
+            rememberIconPosition()
+        }
+        runCatching { windowManager.updateViewLayout(composeView, params) }
+    }
+
+    private fun rememberIconPosition() {
+        iconX = params.x
+        iconY = params.y
+        hasIconPosition = true
+    }
+
+    /** Keep the whole window on screen; restore and rotation can leave it half off. */
+    private fun clampToScreen() {
+        if (!::composeView.isInitialized) return
+        val hRange = horizontalRange()
+        val vRange = verticalRange()
+        params.x = params.x.coerceIn(-hRange, hRange)
+        params.y = params.y.coerceIn(-vRange, vRange)
+        if (isCollapsed) rememberIconPosition()
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
@@ -1019,6 +1064,7 @@ class AppWindow(
                     params.x = (dragStartX + dx).toInt().coerceIn(-horizontalRange(), horizontalRange())
                     params.y = (dragStartY + dy).toInt().coerceIn(-verticalRange(), verticalRange())
                     runCatching { windowManager.updateViewLayout(composeView, params) }
+                    if (isCollapsed) rememberIconPosition()
                 }
                 velocityTracker?.addScreenEvent(event)
             }
@@ -1042,6 +1088,14 @@ class AppWindow(
                         params.y = collapsedWindowY
                         updateWindowLayoutSize()
                         runCatching { windowManager.updateViewLayout(composeView, params) }
+                        // The window grows over ~220ms; clamp once it has its real size so a
+                        // rotation while collapsed cannot leave it half off the screen.
+                        composeView.postDelayed({
+                            if (!isCollapsed && !isDestroyed) {
+                                clampToScreen()
+                                runCatching { windowManager.updateViewLayout(composeView, params) }
+                            }
+                        }, 260)
                     }
                     isMini -> restoreMini()
                 }
@@ -1086,6 +1140,7 @@ class AppWindow(
                 xAnimation = flingAnimationOf({
                     params.x = it.toInt()
                     runCatching { windowManager.updateViewLayout(composeView, params) }
+                    if (isCollapsed) rememberIconPosition()
                 }, {
                     params.x.toFloat()
                 })
@@ -1100,6 +1155,7 @@ class AppWindow(
                 yAnimation = flingAnimationOf({
                     params.y = it.toInt()
                     runCatching { windowManager.updateViewLayout(composeView, params) }
+                    if (isCollapsed) rememberIconPosition()
                 }, {
                     params.y.toFloat()
                 })
