@@ -921,8 +921,8 @@ class AppWindow(
                     isDraggingBar = true
                 }
                 if (isDraggingBar) {
-                    params.x = (dragStartX + dx).toInt()
-                    params.y = (dragStartY + dy).toInt()
+                    params.x = (dragStartX + dx).toInt().coerceIn(-horizontalRange(), horizontalRange())
+                    params.y = (dragStartY + dy).toInt().coerceIn(-verticalRange(), verticalRange())
                     runCatching { windowManager.updateViewLayout(composeView, params) }
                 }
                 velocityTracker?.addScreenEvent(event)
@@ -961,11 +961,27 @@ class AppWindow(
         copy.recycle()
     }
 
+    /**
+     * Window gravity is CENTER, so params.x/y are offsets from the middle of the screen.
+     * These are the offsets that keep the whole window on screen; without them a drag can
+     * push the title bar off the top edge and there is no way to grab it again.
+     */
+    private fun horizontalRange(): Int {
+        val screen = context.resources.displayMetrics.widthPixels
+        val view = if (::composeView.isInitialized) composeView.width else 0
+        return ((screen - view) / 2).coerceAtLeast(0)
+    }
+
+    private fun verticalRange(): Int {
+        val screen = context.resources.displayMetrics.heightPixels
+        val view = if (::composeView.isInitialized) composeView.height else 0
+        return ((screen - view) / 2).coerceAtLeast(0)
+    }
+
     private fun startFling(velocityX: Float, velocityY: Float) {
         val minVelocity = ViewConfiguration.get(context).scaledMinimumFlingVelocity.toFloat()
         if (kotlin.math.abs(velocityX) > minVelocity) {
             runCatching {
-                val displayWidth = context.resources.displayMetrics.widthPixels.toFloat()
                 xAnimation = flingAnimationOf({
                     params.x = it.toInt()
                     runCatching { windowManager.updateViewLayout(composeView, params) }
@@ -973,14 +989,13 @@ class AppWindow(
                     params.x.toFloat()
                 })
                     .setStartVelocity(velocityX)
-                    .setMinValue(0F)
-                    .setMaxValue((displayWidth - composeView.width).coerceAtLeast(0f))
+                    .setMinValue(-horizontalRange().toFloat())
+                    .setMaxValue(horizontalRange().toFloat())
                 xAnimation?.start()
             }
         }
         if (kotlin.math.abs(velocityY) > minVelocity) {
             runCatching {
-                val displayHeight = context.resources.displayMetrics.heightPixels.toFloat()
                 yAnimation = flingAnimationOf({
                     params.y = it.toInt()
                     runCatching { windowManager.updateViewLayout(composeView, params) }
@@ -988,8 +1003,8 @@ class AppWindow(
                     params.y.toFloat()
                 })
                     .setStartVelocity(velocityY)
-                    .setMinValue(0F)
-                    .setMaxValue((displayHeight - composeView.height).coerceAtLeast(0f))
+                    .setMinValue(-verticalRange().toFloat())
+                    .setMaxValue(verticalRange().toFloat())
                 yAnimation?.start()
             }
         }

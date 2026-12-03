@@ -212,6 +212,18 @@ fun AppWindowScreen(
                                     heightDp = currentHeight,
                                     cornerRadiusDp = if (isMini) cornerRadiusDp else 0.dp
                                 )
+
+                                if (!isMini) {
+                                    // Second drag area at the bottom: the title bar can be
+                                    // pushed against the top edge, the bottom strip cannot.
+                                    Box(
+                                        modifier = Modifier
+                                            .width(currentWidth)
+                                            .height(12.dp)
+                                            .background(MaterialTheme.colorScheme.surface)
+                                            .pointerInteropFilter { event -> onBarTouch(event) }
+                                    )
+                                }
                             }
                         }
                     }
