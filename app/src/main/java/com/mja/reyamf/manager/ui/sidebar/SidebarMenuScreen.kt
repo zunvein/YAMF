@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.colorResource
@@ -78,6 +79,8 @@ fun SidebarMenuScreen(
     isLoading: Boolean,
     isRightSide: Boolean,
     yOffsetPx: Int,
+    panelWidthDp: Int,
+    panelHeightDp: Int,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
     onOpenAppList: () -> Unit,
@@ -159,7 +162,10 @@ fun SidebarMenuScreen(
                     MainSidebarCard(
                         apps = apps,
                         isLoading = isLoading,
+                        widthDp = panelWidthDp,
+                        heightDp = panelHeightDp,
                         onToggleExtraTools = { showExtraTools = !showExtraTools },
+                        onOpenAppList = { animateAndRun(onOpenAppList) },
                         onAppClick = { appInfo -> animateAndRun { onAppClick(appInfo) } },
                         onAppLongClick = onAppLongClick
                     )
@@ -168,7 +174,10 @@ fun SidebarMenuScreen(
                     MainSidebarCard(
                         apps = apps,
                         isLoading = isLoading,
+                        widthDp = panelWidthDp,
+                        heightDp = panelHeightDp,
                         onToggleExtraTools = { showExtraTools = !showExtraTools },
+                        onOpenAppList = { animateAndRun(onOpenAppList) },
                         onAppClick = { appInfo -> animateAndRun { onAppClick(appInfo) } },
                         onAppLongClick = onAppLongClick
                     )
@@ -194,7 +203,10 @@ fun SidebarMenuScreen(
 private fun MainSidebarCard(
     apps: List<AppInfo>,
     isLoading: Boolean,
+    widthDp: Int,
+    heightDp: Int,
     onToggleExtraTools: () -> Unit,
+    onOpenAppList: () -> Unit,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit
 ) {
@@ -209,8 +221,8 @@ private fun MainSidebarCard(
     ) {
         Card(
             modifier = Modifier
-                .width(70.dp)
-                .height(350.dp),
+                .width(widthDp.dp)
+                .height(heightDp.dp),
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
@@ -278,6 +290,17 @@ private fun MainSidebarCard(
                         )
                     }
                 }
+            }
+
+            IconButton(
+                onClick = onOpenAppList,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_add_24),
+                    contentDescription = stringResource(id = R.string.add_to_sidebar),
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
         }
@@ -370,7 +393,6 @@ private fun SidebarAppItem(
     Box(
         modifier = Modifier
             .size(46.dp)
-            .clip(CircleShape)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
@@ -378,13 +400,14 @@ private fun SidebarAppItem(
         contentAlignment = Alignment.Center
     ) {
         val bitmap = remember(iconDrawable) {
-            iconDrawable?.toBitmap(40.dpToPx(context), 40.dpToPx(context))?.asImageBitmap()
+            iconDrawable?.toBitmap(96, 96)?.asImageBitmap()
         }
 
         if (bitmap != null) {
             Image(
                 bitmap = bitmap,
                 contentDescription = null,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier.size(38.dp)
             )
         } else {

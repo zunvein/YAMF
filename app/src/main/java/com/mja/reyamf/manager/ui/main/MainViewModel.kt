@@ -84,6 +84,26 @@ class MainViewModel @Inject constructor(
         restartSidebar(delayMillis = 500)
     }
 
+    fun setSidebarWidth(width: Int) {
+        settingUseCase.updateConfig { it.copy(sidebarWidth = width) }
+        restartSidebar(delayMillis = 500)
+    }
+
+    fun setSidebarHeight(height: Int) {
+        settingUseCase.updateConfig { it.copy(sidebarHeight = height) }
+        restartSidebar(delayMillis = 500)
+    }
+
+    fun setSidebarPillWidth(width: Int) {
+        settingUseCase.updateConfig { it.copy(sidebarPillWidth = width) }
+        restartSidebar(delayMillis = 500)
+    }
+
+    fun setSidebarPillHeight(height: Int) {
+        settingUseCase.updateConfig { it.copy(sidebarPillHeight = height) }
+        restartSidebar(delayMillis = 500)
+    }
+
     fun launchSidebar() = startSidebarService()
 
     private fun restartSidebar(delayMillis: Long) {

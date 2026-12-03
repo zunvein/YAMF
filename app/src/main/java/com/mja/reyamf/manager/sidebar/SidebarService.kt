@@ -149,7 +149,7 @@ class SidebarService : Service() {
             }
             setContent {
                 Box(
-                    modifier = Modifier.size(width = 25.dp, height = 75.dp),
+                    modifier = Modifier.size(width = config.sidebarPillWidth.dp, height = config.sidebarPillHeight.dp),
                     contentAlignment = if (isRight) Alignment.CenterEnd else Alignment.CenterStart
                 ) {
                     Box(
@@ -158,7 +158,7 @@ class SidebarService : Service() {
                                 start = if (!isRight) 5.dp else 0.dp,
                                 end = if (isRight) 5.dp else 0.dp
                             )
-                            .size(width = 3.5.dp, height = 75.dp)
+                            .size(width = 3.5.dp, height = config.sidebarPillHeight.dp)
                             .clip(RoundedCornerShape(20.dp))
                             .background(Color(pillColor))
                     )

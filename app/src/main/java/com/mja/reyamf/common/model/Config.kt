@@ -33,6 +33,14 @@ data class Config(
     var launchSideBarAtBoot: Boolean = false,
     var enableSidebar: Boolean = true,
     var sidebarTransparency: Int = 80,
+    /** Sidebar panel width in dp. */
+    var sidebarWidth: Int = 70,
+    /** Sidebar panel height in dp. */
+    var sidebarHeight: Int = 350,
+    /** Width of the edge pill that opens the sidebar, in dp. */
+    var sidebarPillWidth: Int = 25,
+    /** Height of the edge pill that opens the sidebar, in dp. */
+    var sidebarPillHeight: Int = 75,
     var windowRoundedCorner: Int = 20,
     var sidebarPosition: Boolean = false,
     /*

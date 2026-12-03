@@ -358,6 +358,90 @@ private fun SidebarCard(
                             valueRange = 0f..255f
                         )
                     }
+
+                    var sidebarWidth by remember(config.sidebarWidth) {
+                        mutableFloatStateOf(config.sidebarWidth.toFloat())
+                    }
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(stringResource(R.string.sidebar_width))
+                            Text("${sidebarWidth.toInt()} dp")
+                        }
+                        Slider(
+                            value = sidebarWidth,
+                            onValueChange = { sidebarWidth = it },
+                            onValueChangeFinished = {
+                                viewModel.setSidebarWidth(sidebarWidth.toInt())
+                            },
+                            valueRange = 48f..140f
+                        )
+                    }
+
+                    var sidebarHeight by remember(config.sidebarHeight) {
+                        mutableFloatStateOf(config.sidebarHeight.toFloat())
+                    }
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(stringResource(R.string.sidebar_height))
+                            Text("${sidebarHeight.toInt()} dp")
+                        }
+                        Slider(
+                            value = sidebarHeight,
+                            onValueChange = { sidebarHeight = it },
+                            onValueChangeFinished = {
+                                viewModel.setSidebarHeight(sidebarHeight.toInt())
+                            },
+                            valueRange = 200f..600f
+                        )
+                    }
+
+                    var pillWidth by remember(config.sidebarPillWidth) {
+                        mutableFloatStateOf(config.sidebarPillWidth.toFloat())
+                    }
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(stringResource(R.string.sidebar_pill_width))
+                            Text("${pillWidth.toInt()} dp")
+                        }
+                        Slider(
+                            value = pillWidth,
+                            onValueChange = { pillWidth = it },
+                            onValueChangeFinished = {
+                                viewModel.setSidebarPillWidth(pillWidth.toInt())
+                            },
+                            valueRange = 10f..40f
+                        )
+                    }
+
+                    var pillHeight by remember(config.sidebarPillHeight) {
+                        mutableFloatStateOf(config.sidebarPillHeight.toFloat())
+                    }
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(stringResource(R.string.sidebar_pill_height))
+                            Text("${pillHeight.toInt()} dp")
+                        }
+                        Slider(
+                            value = pillHeight,
+                            onValueChange = { pillHeight = it },
+                            onValueChangeFinished = {
+                                viewModel.setSidebarPillHeight(pillHeight.toInt())
+                            },
+                            valueRange = 40f..160f
+                        )
+                    }
                 }
             }
         }

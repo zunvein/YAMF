@@ -97,6 +97,8 @@ class SidebarMenuService : LifecycleService() {
                         isLoading = isLoading,
                         isRightSide = isRightSide,
                         yOffsetPx = yOffsetPx,
+                        panelWidthDp = config.sidebarWidth,
+                        panelHeightDp = config.sidebarHeight,
                         onAppClick = { appInfo ->
                             handleAppClick(appInfo)
                         },
@@ -135,7 +137,7 @@ class SidebarMenuService : LifecycleService() {
         val isLandscape = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
         val position = if (!isLandscape) config.portraitY else config.landscapeY
         yOffsetPx = (Resources.getSystem().displayMetrics.heightPixels / 2 + position) -
-                (75 * resources.displayMetrics.density).toInt()
+                (config.sidebarPillHeight * resources.displayMetrics.density).toInt()
     }
 
     private fun loadSidebarApps() {
