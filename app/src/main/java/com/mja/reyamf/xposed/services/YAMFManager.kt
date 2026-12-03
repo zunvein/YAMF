@@ -831,6 +831,16 @@ object YAMFManager : IYAMFManager.Stub() {
         runMain {
             pendingStartCmds.remove(displayId)
             displayPackages.remove(displayId)
+            // Hand anything still running on this display back to the main display before
+            // the VirtualDisplay goes away. Releasing it with live root tasks orphans them:
+            // the app shows up in recents but cannot be launched from the launcher or the
+            // sidebar, and if it does come back it keeps the old freeform bounds.
+            runCatching {
+                Instances.activityTaskManager.getAllRootTaskInfosOnDisplay(displayId)
+                    .forEach { task ->
+                        Instances.activityTaskManager.moveRootTaskToDisplay(task.taskId, 0)
+                    }
+            }.onFailure { log(TAG, "destroyWindow: failed to move tasks to display 0", it) }
             sessions.remove(displayId)?.release()
             removeWindow(displayId)
         }
