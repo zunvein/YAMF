@@ -105,14 +105,15 @@ object HookSystem {
     private var lastForceStopLog = 0L
 
     /**
-     * Keeps an app that lives in a window from being force-stopped by the OEM power saver.
+     * Keeps an app the user is actually using from being force-stopped by the OEM power saver.
      *
      * On the Transsion ROM `ActivityManagerService.forceStopPackage` is called from inside
-     * system_server two to three minutes after an app opens on a virtual display, even though
-     * the app is foreground on that display. The task is removed and the window is left
-     * showing the display's home task (the launcher). This hook skips the call only while the
-     * package has a window, never for the system packages listed in YAMFManager, and it never
-     * runs at boot because no window exists then.
+     * system_server even for an app at importance 100: two to three minutes after an app opens
+     * on a virtual display, and at random for the top app of the default display (a game being
+     * played in the main window while a YAMF window has the focus). This hook skips the call
+     * only for the app in a window or the app on screen, never for the packages listed in
+     * YAMFManager, and it never runs at boot because no window exists and nothing is on screen
+     * then.
      */
     private fun installForceStopGuard(classLoader: ClassLoader) {
         runCatching {
@@ -127,9 +128,10 @@ object HookSystem {
                     // A throw here would escape into system_server, so it is caught on purpose.
                     try {
                         val packageName = param.args[0] as? String
-                        if (packageName != null && YAMFManager.shouldProtectFromForceStop(packageName)) {
+                        val reason = packageName?.let { YAMFManager.forceStopProtection(it) }
+                        if (packageName != null && reason != null) {
                             param.result = null
-                            reportBlockedForceStop(packageName)
+                            reportBlockedForceStop(packageName, reason)
                         }
                     } catch (t: Throwable) {
                         log(TAG, "forceStop guard failed", t)
@@ -141,12 +143,12 @@ object HookSystem {
         }
     }
 
-    private fun reportBlockedForceStop(packageName: String) {
+    private fun reportBlockedForceStop(packageName: String, reason: String) {
         blockedForceStops++
         val now = SystemClock.elapsedRealtime()
         if (now - lastForceStopLog < 5_000L) return
         lastForceStopLog = now
-        log(TAG, "forceStop blocked for $packageName (open window), total $blockedForceStops")
+        log(TAG, "forceStop blocked for $packageName ($reason), total $blockedForceStops")
         blockedForceStops = 0
     }
 

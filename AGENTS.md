@@ -90,11 +90,15 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
 - A WRAP_CONTENT overlay is re-fitted by the IME unless it opts out: the edge pill needs
   `fitInsetsTypes = 0` + `SOFT_INPUT_ADJUST_NOTHING`, otherwise it jumps when the keyboard
   opens and the drag no longer matches `params.y`.
-- The Transsion power saver force-stops an app 2-3 minutes after it opens on a virtual display,
-  even though the app is foreground there (`dumpsys activity exit-info <pkg>` shows FORCE STOP
-  with importance 100). The task vanishes and the window is left showing the display's home
-  task, i.e. the launcher. `HookSystem` skips that one `forceStopPackage` call while the
-  package has a window; the log line is `forceStop blocked for <pkg> (open window)`.
+- The Transsion power saver force-stops apps from inside system_server even when they are
+  foreground (`dumpsys activity exit-info <pkg>`: FORCE STOP, importance 100). Two victims: the
+  app in a virtual display (the window is left showing the display's home task, i.e. the
+  launcher) and the top app of the default display (the game being played next to a window
+  simply disappears). `HookSystem` skips that `forceStopPackage` call for a package that has a
+  window or is the visible top activity of display 0; the log line is
+  `forceStop blocked for <pkg> (window|foreground)`.
+- A force stop the user asks for from Settings is still allowed: Settings is the top activity
+  at that moment, so the target app is neither on screen nor in a window.
 - `countTasksOnDisplay` classifies tasks by activity type, never by the home package name:
   this phone has two home apps, so `resolveActivity(CATEGORY_HOME)` answers with the resolver
   and the launcher counted as a live app task, which kept a dead window open as a floating

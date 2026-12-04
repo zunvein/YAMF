@@ -162,20 +162,39 @@ object YAMFManager : IYAMFManager.Stub() {
     )
 
     /**
-     * True when [packageName] is showing in a reYAMF window right now.
+     * Why a force stop of [packageName] must be skipped right now, or null to let it through.
      *
      * The OEM power saver calls `ActivityManagerService.forceStopPackage` from inside
-     * system_server about two to three minutes after an app opens on a virtual display, even
-     * though that app is foreground on its own display (exit info: reason USER REQUESTED,
-     * subreason FORCE STOP, importance 100). The task then disappears and the display falls
-     * back to its home task, i.e. the window shows the launcher. `HookSystem` skips that one
-     * call while a window exists; with no window open this returns false and the call passes
-     * through untouched.
+     * system_server even for the app the user is looking at (exit info: reason USER REQUESTED,
+     * subreason FORCE STOP, importance 100). It hits two kinds of app: the one living in a
+     * window, which then leaves the display showing its home task, and the top app of the
+     * default display, which just disappears while the user is using it.
+     *
+     * With no window open and nothing on screen matching, this returns null and the call passes
+     * through untouched, so the user's own force stop from Settings keeps working (Settings is
+     * the top activity in that case, not the app being stopped).
      */
-    fun shouldProtectFromForceStop(packageName: String): Boolean {
-        if (!isReady) return false
-        if (packageName in forceStopDenyList) return false
-        return displayPackages.values.any { apps -> apps.any { it.packageName == packageName } }
+    fun forceStopProtection(packageName: String): String? {
+        if (!isReady) return null
+        if (packageName in forceStopDenyList) return null
+        if (displayPackages.values.any { apps -> apps.any { it.packageName == packageName } }) {
+            return "window"
+        }
+        return if (isTopAppOnDefaultDisplay(packageName)) "foreground" else null
+    }
+
+    /** True when [packageName] is the visible top activity of the default display. */
+    private fun isTopAppOnDefaultDisplay(packageName: String): Boolean {
+        val token = Binder.clearCallingIdentity()
+        return try {
+            Instances.activityTaskManager.getAllRootTaskInfosOnDisplay(Display.DEFAULT_DISPLAY)
+                .any { task -> task.visible && task.topActivity?.packageName == packageName }
+        } catch (t: Throwable) {
+            log(TAG, "isTopAppOnDefaultDisplay failed", t)
+            false
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
     }
 
     /** Maps taskId → virtual displayId so onTaskRemoved(int taskId) can clean up dead sessions. */
