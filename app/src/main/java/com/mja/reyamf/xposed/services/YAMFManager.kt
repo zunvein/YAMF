@@ -43,6 +43,7 @@ import com.mja.reyamf.xposed.compat.getObjectAs
 import com.mja.reyamf.xposed.compat.getObjectField
 import com.mja.reyamf.xposed.compat.invokeMethod
 import com.mja.reyamf.xposed.compat.invokeMethodAs
+import kotlinx.coroutines.delay
 import com.mja.reyamf.BuildConfig
 import com.mja.reyamf.common.gson
 import com.mja.reyamf.common.model.AppInfo
@@ -97,6 +98,13 @@ object YAMFManager : IYAMFManager.Stub() {
     private const val TAG = "reYAMFManager"
 
     private const val WINDOWING_MODE_FULLSCREEN = 1
+
+    /**
+     * How long a display may look empty before the window is torn down. An app that switches
+     * tasks (reels player, profile, story) removes its old task before the new one appears, so
+     * one empty reading is not proof that the app is gone.
+     */
+    private const val WINDOW_CLOSE_GRACE_MS = 1500L
 
     const val ACTION_GET_LAUNCHER_CONFIG = "com.mja.reyamf.ACTION_GET_LAUNCHER_CONFIG"
     const val ACTION_OPEN_APP = "com.mja.reyamf.action.OPEN_APP"
@@ -242,20 +250,42 @@ object YAMFManager : IYAMFManager.Stub() {
             log(TAG, "$source display=$displayId taskId=$endedTaskId ignored (startup in progress)")
             return
         }
+        val remaining = countTasksOnDisplay(displayId, endedTaskId)
+        if (remaining == null) {
+            log(TAG, "$source display=$displayId taskId=$endedTaskId count failed, keeping window")
+            return
+        }
+        if (remaining > 0) {
+            log(TAG, "$source display=$displayId taskId=$endedTaskId remaining=$remaining, keeping window")
+            return
+        }
+        // Closing the window destroys the app, so never trust a single empty reading.
+        log(TAG, "$source display=$displayId taskId=$endedTaskId remaining=0, re-checking")
+        runMain {
+            delay(WINDOW_CLOSE_GRACE_MS)
+            if (closingDisplays.contains(displayId) || !sessions.containsKey(displayId)) return@runMain
+            val stillEmpty = countTasksOnDisplay(displayId, -1)
+            if (stillEmpty == 0) {
+                log(TAG, "$source display=$displayId still empty after ${WINDOW_CLOSE_GRACE_MS}ms, removing window")
+                notifyTaskRemoved(displayId)
+            } else {
+                log(TAG, "$source display=$displayId task came back (remaining=$stillEmpty), keeping window")
+            }
+        }
+    }
+
+    /** Root tasks on [displayId] other than [excludeTaskId], or null when the query failed. */
+    private fun countTasksOnDisplay(displayId: Int, excludeTaskId: Int): Int? {
         val token = Binder.clearCallingIdentity()
-        val remaining = try {
+        return try {
             runCatching {
                 Instances.activityTaskManager.getAllRootTaskInfosOnDisplay(displayId)
-                    .count { it.taskId != endedTaskId }
-            }.getOrDefault(0)
+                    .count { it.taskId != excludeTaskId }
+            }.onFailure {
+                log(TAG, "countTasksOnDisplay: query failed for display=$displayId", it)
+            }.getOrNull()
         } finally {
             Binder.restoreCallingIdentity(token)
-        }
-        if (remaining == 0) {
-            log(TAG, "$source display=$displayId taskId=$endedTaskId remaining=0, removing window")
-            notifyTaskRemoved(displayId)
-        } else {
-            log(TAG, "$source display=$displayId taskId=$endedTaskId remaining=$remaining, keeping window")
         }
     }
 
@@ -904,6 +934,11 @@ object YAMFManager : IYAMFManager.Stub() {
     }
 
     override fun destroyWindow(displayId: Int) {
+        // Display 0 is the phone. Tearing it down would finish every task the user has open.
+        if (displayId <= 0) {
+            log(TAG, "destroyWindow: refusing display=$displayId")
+            return
+        }
         runMain {
             // The task-removal callback can run while this teardown is in progress.
             // Ignore it here: this method owns the release of the session and window.
