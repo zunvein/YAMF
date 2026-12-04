@@ -206,6 +206,11 @@ object YAMFManager : IYAMFManager.Stub() {
                         val taskInfo = args.getOrNull(0) as? ActivityManager.RunningTaskInfo
                         val taskDisplayId = getTaskDisplayId(taskInfo)
                         if (taskInfo != null && taskDisplayId != null && sessions.containsKey(taskDisplayId)) {
+                            log(
+                                TAG,
+                                "task moved to front display=$taskDisplayId task=${taskInfo.taskId} " +
+                                    "top=${taskInfo.topActivity?.packageName}"
+                            )
                             notifyTaskUpdated(taskDisplayId, taskInfo)
                         }
                     }
@@ -220,6 +225,11 @@ object YAMFManager : IYAMFManager.Stub() {
                         val taskInfo = args.getOrNull(0) as? ActivityManager.RunningTaskInfo
                         val taskDisplayId = getTaskDisplayId(taskInfo)
                         if (taskDisplayId != null && sessions.containsKey(taskDisplayId)) {
+                            log(
+                                TAG,
+                                "task removal started display=$taskDisplayId task=${taskInfo?.taskId} " +
+                                    "top=${taskInfo?.topActivity?.packageName}"
+                            )
                             handleTaskEnded(taskDisplayId, taskInfo?.taskId ?: -1, "onTaskRemovalStarted")
                         }
                     }
@@ -567,6 +577,7 @@ object YAMFManager : IYAMFManager.Stub() {
                     config.flags or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
                 )
                 val displayId = virtualDisplay.display.displayId
+                log(TAG, "createWindow: display=$displayId ${width}x$height dpi=$newDpi cmd=$startCmd")
                 (Instances.windowManager as WindowManagerHidden).setDisplayImePolicy(
                     displayId,
                     if (config.showImeInWindow) WindowManagerHidden.DISPLAY_IME_POLICY_LOCAL

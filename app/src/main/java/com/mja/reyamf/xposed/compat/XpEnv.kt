@@ -60,23 +60,21 @@ object XpEnv {
     }.getOrNull()
 
     fun log(tag: String, message: String) {
+        // LSPosed keeps module logs in its own database, which is empty on this device, so also
+        // write to logcat: that is the only channel that survives for a bug report.
+        Log.i(tag, message)
         val m = module
-        if (m == null) {
-            Log.i(tag, message)
-            return
-        }
-        runCatching { m.log(Log.INFO, tag, message) }.onFailure { Log.i(tag, message) }
+        if (m == null) return
+        runCatching { m.log(Log.INFO, tag, message) }
     }
 
     fun log(tag: String, message: String, t: Throwable?) {
+        Log.e(tag, message, t)
         val m = module
-        if (m == null) {
-            Log.e(tag, message, t)
-            return
-        }
+        if (m == null) return
         runCatching {
             if (t == null) m.log(Log.ERROR, tag, message) else m.log(Log.ERROR, tag, message, t)
-        }.onFailure { Log.e(tag, message, t) }
+        }
     }
 
     val moduleRes: Resources
