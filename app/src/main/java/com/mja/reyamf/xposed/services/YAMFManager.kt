@@ -624,7 +624,7 @@ object YAMFManager : IYAMFManager.Stub() {
     }
 
     init {
-        log(TAG, "reYAMF service initialized")
+        log(TAG, "reYAMF service initialized v${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_TIME})")
     }
 
     override fun getVersionName(): String {

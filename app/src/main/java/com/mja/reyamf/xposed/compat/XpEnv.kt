@@ -60,9 +60,8 @@ object XpEnv {
     }.getOrNull()
 
     fun log(tag: String, message: String) {
-        // LSPosed keeps module logs in its own database, which is empty on this device, so also
-        // write to logcat: that is the only channel that survives for a bug report.
         Log.i(tag, message)
+        appendLogFile("I/$tag: $message")
         val m = module
         if (m == null) return
         runCatching { m.log(Log.INFO, tag, message) }
@@ -70,10 +69,32 @@ object XpEnv {
 
     fun log(tag: String, message: String, t: Throwable?) {
         Log.e(tag, message, t)
+        appendLogFile("E/$tag: $message ${t?.javaClass?.simpleName ?: ""} ${t?.message ?: ""}")
         val m = module
         if (m == null) return
         runCatching {
             if (t == null) m.log(Log.ERROR, tag, message) else m.log(Log.ERROR, tag, message, t)
+        }
+    }
+
+    private val logFile = java.io.File("/data/system/reYAMF.log")
+    private const val LOG_MAX_BYTES = 512L * 1024
+
+    /**
+     * This ROM's logcat keeps only APM_AudioPolicyManager lines: a probe written with
+     * `log -t reYAMFManager` never shows up in any buffer. So every module log also goes to a
+     * file that root can read after the fact.
+     */
+    private fun appendLogFile(line: String) {
+        runCatching {
+            if (logFile.length() > LOG_MAX_BYTES) {
+                val old = java.io.File("/data/system/reYAMF.log.1")
+                runCatching { old.delete() }
+                runCatching { logFile.renameTo(old) }
+            }
+            val stamp = java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS", java.util.Locale.US)
+                .format(java.util.Date())
+            logFile.appendText("$stamp $line\n")
         }
     }
 
