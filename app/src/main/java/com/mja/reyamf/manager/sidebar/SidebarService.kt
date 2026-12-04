@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.graphics.PixelFormat
+import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.os.IBinder
 import android.util.Log
@@ -81,6 +82,8 @@ class SidebarService : Service() {
     private var orientation = 0
     /** Width of the pill window in px; its x depends on this and on the phone's width. */
     private var pillWidthPx = 0
+    /** Vertical travel range sampled when a drag starts, so a move never queries the display. */
+    private var dragYRange = 0
 
     override fun onBind(intent: Intent): IBinder? {
         return null
@@ -104,21 +107,36 @@ class SidebarService : Service() {
     }
 
     /**
+     * Physical display size. `resources.displayMetrics` is the *app* area, which in landscape
+     * is 1445 px wide on this phone (camera cutout 80 px + navigation bar 75 px), so placing
+     * the pill from it leaves a gap after the notch. The real size is the whole screen.
+     */
+    @Suppress("DEPRECATION")
+    private fun realDisplaySize(): Point {
+        val size = Point()
+        (getSystemService(DISPLAY_SERVICE) as? DisplayManager)
+            ?.getDisplay(Display.DEFAULT_DISPLAY)?.getRealSize(size)
+        if (size.x <= 0 || size.y <= 0) {
+            size.x = resources.displayMetrics.widthPixels
+            size.y = resources.displayMetrics.heightPixels
+        }
+        return size
+    }
+
+    /**
      * Offset from the screen centre: gravity NO_GRAVITY centres the window at x = 0, so the
      * edge is (screen - width) / 2 away from the middle. The old ±100000 only looked like an
      * edge because WindowManager clamped it back into the display; NO_LIMITS removed that.
      */
     private fun pillX(): Int {
-        val screen = resources.displayMetrics.widthPixels
-        val range = ((screen - pillWidthPx) / 2).coerceAtLeast(0)
+        val range = ((realDisplaySize().x - pillWidthPx) / 2).coerceAtLeast(0)
         return if (config.sidebarPosition) range else -range
     }
 
     /** Same, vertically: how far the pill may travel from the middle of the screen. */
     private fun pillYRange(): Int {
-        val screen = resources.displayMetrics.heightPixels
         val pillHeightPx = (config.sidebarPillHeight * resources.displayMetrics.density).toInt()
-        return ((screen - pillHeightPx) / 2).coerceAtLeast(0)
+        return ((realDisplaySize().y - pillHeightPx) / 2).coerceAtLeast(0)
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
@@ -276,7 +294,7 @@ class SidebarService : Service() {
         swipeX = event.rawX.toInt()
         // y is an offset from the middle of the screen, and NO_LIMITS means WindowManager no
         // longer pulls the pill back, so the reachable range is enforced here.
-        val range = pillYRange()
+        val range = dragYRange.coerceAtLeast(0)
         params.y = (initialY + (event.rawY - initialTouchY).toInt()).coerceIn(-range, range)
 
         if (movable) {
@@ -307,6 +325,7 @@ class SidebarService : Service() {
         initialY = params.y
         initialTouchX = event.rawX
         initialTouchY = event.rawY
+        dragYRange = pillYRange()
         return true
     }
 

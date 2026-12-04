@@ -83,6 +83,10 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   because it asked for `x = ±100000` and WindowManager clamped that back into the display.
   `FLAG_LAYOUT_NO_LIMITS` removes the clamp, so the pill now computes its own centred x and
   clamps its own y range.
+- `resources.displayMetrics` in a service is the **app area**, not the screen: on this phone in
+  landscape it is 1445x720 while the display is 1600x720 (camera cutout 80 px + nav bar 75 px).
+  Placing an overlay from it leaves a gap after the notch. Use `Display.getRealSize()` for
+  anything that has to sit flush with the physical edge.
 - A WRAP_CONTENT overlay is re-fitted by the IME unless it opts out: the edge pill needs
   `fitInsetsTypes = 0` + `SOFT_INPUT_ADJUST_NOTHING`, otherwise it jumps when the keyboard
   opens and the drag no longer matches `params.y`.
