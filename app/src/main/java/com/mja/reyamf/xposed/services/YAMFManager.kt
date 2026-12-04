@@ -453,6 +453,7 @@ object YAMFManager : IYAMFManager.Stub() {
     }
 
     fun notifyRotationChanged(displayId: Int, rotation: Int) {
+        log(TAG, "rotation changed display=$displayId rotation=$rotation")
         forEachWindowClient { it.onRotationChanged(displayId, rotation) }
     }
 
@@ -844,6 +845,7 @@ object YAMFManager : IYAMFManager.Stub() {
     }
 
     override fun setWindowSurface(displayId: Int, surface: Surface?) {
+        log(TAG, "setWindowSurface display=$displayId surface=${surface != null}")
         runMain {
             sessions[displayId]?.let { session ->
                 session.virtualDisplay.surface = surface
@@ -880,6 +882,11 @@ object YAMFManager : IYAMFManager.Stub() {
                     log(TAG, "resizeVirtualDisplay display=$displayId unchanged ${width}x$height@$dpi")
                     return@let
                 }
+                log(
+                    TAG,
+                    "resizeVirtualDisplay display=$displayId " +
+                        "${session.width}x${session.height}@${session.dpi} -> ${width}x$height@$dpi"
+                )
                 session.width = width
                 session.height = height
                 session.dpi = dpi
