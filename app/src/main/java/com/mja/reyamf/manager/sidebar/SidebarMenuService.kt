@@ -14,6 +14,7 @@ import android.view.WindowManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
@@ -32,6 +33,7 @@ import com.mja.reyamf.manager.ui.sidebar.SidebarMenuScreen
 import com.mja.reyamf.manager.ui.theme.ReyamfTheme
 import com.mja.reyamf.manager.utils.OverlayLifecycleOwner
 import com.mja.reyamf.xposed.IAppListCallback
+import com.mja.reyamf.xposed.IWindowStateCallback
 import com.mja.reyamf.xposed.utils.componentName
 import com.mja.reyamf.xposed.utils.vibratePhone
 import dagger.hilt.android.AndroidEntryPoint
@@ -59,6 +61,8 @@ class SidebarMenuService : LifecycleService() {
 
     private val sidebarApps = mutableStateListOf<AppInfo>()
     private val allApps = mutableStateListOf<AppInfo>()
+    /** package -> 0 visible, 1 minimized, 2 parked in the background. */
+    private val windowStates = mutableStateMapOf<String, Int>()
     private var isLoading by mutableStateOf(true)
     private var isLoadingAllApps by mutableStateOf(true)
     private var yOffsetPx by mutableIntStateOf(0)
@@ -108,6 +112,7 @@ class SidebarMenuService : LifecycleService() {
                         panelHeightDp = config.sidebarHeight,
                         allApps = allApps,
                         isLoadingAllApps = isLoadingAllApps,
+                        windowStates = windowStates,
                         onPin = { appInfo ->
                             iReyamfRepository.insertAppInfo(appInfo)
                         },
@@ -141,6 +146,22 @@ class SidebarMenuService : LifecycleService() {
         windowManager.addView(composeView, params)
         observePinned()
         loadAllApps()
+        loadWindowStates()
+    }
+
+    /** The sidebar is recreated on every open, so this is always fresh. */
+    private fun loadWindowStates() {
+        runCatching {
+            YAMFManagerProxy.getWindowStates(object : IWindowStateCallback.Stub() {
+                override fun onWindowState(packageName: String, state: Int) {
+                    runMain { windowStates[packageName] = state }
+                }
+
+                override fun onFinished() {}
+            })
+        }.onFailure {
+            Log.w(TAG, "window states failed", it)
+        }
     }
 
     private fun updatePosition() {

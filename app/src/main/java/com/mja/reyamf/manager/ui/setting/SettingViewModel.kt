@@ -33,6 +33,8 @@ class SettingViewModel @Inject constructor(
 
     fun setAnimationSpeed(value: Float) = updateConfig { it.copy(animationSpeed = value) }
 
+    fun setSmallWindowScale(value: Float) = updateConfig { it.copy(smallWindowScale = value) }
+
     fun setColoredController(enabled: Boolean) = updateConfig { it.copy(coloredController = enabled) }
 
     fun setSurfaceView(index: Int) = updateConfig { it.copy(surfaceView = index) }

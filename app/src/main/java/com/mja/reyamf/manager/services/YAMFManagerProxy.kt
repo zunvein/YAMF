@@ -10,6 +10,7 @@ import com.mja.reyamf.xposed.IAppIconCallback
 import com.mja.reyamf.xposed.IAppListCallback
 import com.mja.reyamf.xposed.IOpenCountListener
 import com.mja.reyamf.xposed.IWindowClient
+import com.mja.reyamf.xposed.IWindowStateCallback
 import com.mja.reyamf.xposed.IYAMFManager
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
@@ -169,6 +170,14 @@ object YAMFManagerProxy : IYAMFManager, DeathRecipient {
 
     override fun restoreTask(displayId: Int) {
         service?.restoreTask(displayId)
+    }
+
+    override fun setWindowState(displayId: Int, state: Int) {
+        service?.setWindowState(displayId, state)
+    }
+
+    override fun getWindowStates(callback: IWindowStateCallback) {
+        service?.getWindowStates(callback)
     }
 
     override fun windowMovedToTop(displayId: Int) {

@@ -5,6 +5,7 @@ import com.mja.reyamf.common.model.AppInfo;
 import com.mja.reyamf.xposed.IAppListCallback;
 import com.mja.reyamf.xposed.IAppIconCallback;
 import com.mja.reyamf.xposed.IWindowClient;
+import com.mja.reyamf.xposed.IWindowStateCallback;
 import android.view.Surface;
 import android.view.MotionEvent;
 
@@ -65,6 +66,12 @@ interface IYAMFManager {
 
     /** Brings a parked task back to the front so the same activity resumes in place. */
     void restoreTask(int displayId);
+
+    /** 0 = visible, 1 = minimized (still rendering), 2 = parked in the background. */
+    void setWindowState(int displayId, int state);
+
+    /** Reports every window's package and state, then onFinished. */
+    void getWindowStates(IWindowStateCallback callback);
 
     void windowMovedToTop(int displayId);
 }

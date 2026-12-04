@@ -1,6 +1,8 @@
 package com.mja.reyamf.manager.window
 
+import android.content.BroadcastReceiver
 import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
@@ -22,6 +24,20 @@ class WindowService : LifecycleService() {
 
     private val activeWindows = mutableMapOf<Int, AppWindow>()
     private val displayManager by lazy { getSystemService(DISPLAY_SERVICE) as DisplayManager }
+
+    /**
+     * Screen off: a window the user minimized keeps rendering for nothing. Park those in the
+     * background so the activity stops until the window is restored. Visible windows are left
+     * alone; the user is still looking at them.
+     */
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            if (intent.action != Intent.ACTION_SCREEN_OFF) return
+            lifecycleScope.launch(Dispatchers.Main) {
+                activeWindows.values.forEach { it.onScreenOff() }
+            }
+        }
+    }
 
     /**
      * The chrome lives on the default display, so its orientation follows the phone, not the
@@ -130,6 +146,9 @@ class WindowService : LifecycleService() {
         runCatching {
             displayManager.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
         }.onFailure { Log.w(TAG, "display listener failed", it) }
+        runCatching {
+            registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        }.onFailure { Log.w(TAG, "screen off receiver failed", it) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -143,6 +162,7 @@ class WindowService : LifecycleService() {
     override fun onDestroy() {
         isServiceDestroyed = true
         runCatching { displayManager.unregisterDisplayListener(displayListener) }
+        runCatching { unregisterReceiver(screenOffReceiver) }
         YAMFManagerProxy.removeServiceConnectedListener(serviceConnectedListener)
         runCatching {
             if (isRegistered) {

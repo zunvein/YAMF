@@ -89,6 +89,7 @@ fun SidebarMenuScreen(
     panelHeightDp: Int,
     allApps: List<AppInfo>,
     isLoadingAllApps: Boolean,
+    windowStates: Map<String, Int>,
     onPin: (AppInfo) -> Unit,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
@@ -194,6 +195,7 @@ fun SidebarMenuScreen(
                         apps = apps,
                         isLoading = isLoading,
                         widthDp = panelWidthDp,
+                        windowStates = windowStates,
                         heightDp = panelHeightDp,
                         onToggleExtraTools = {
                             showExtraTools = !showExtraTools
@@ -212,6 +214,7 @@ fun SidebarMenuScreen(
                         apps = apps,
                         isLoading = isLoading,
                         widthDp = panelWidthDp,
+                        windowStates = windowStates,
                         heightDp = panelHeightDp,
                         onToggleExtraTools = {
                             showExtraTools = !showExtraTools
@@ -264,6 +267,7 @@ private fun MainSidebarCard(
     isLoading: Boolean,
     widthDp: Int,
     heightDp: Int,
+    windowStates: Map<String, Int>,
     onToggleExtraTools: () -> Unit,
     onTogglePicker: () -> Unit,
     onAppClick: (AppInfo) -> Unit,
@@ -344,6 +348,7 @@ private fun MainSidebarCard(
                     items(apps, key = { "${it.userId}_${it.activityInfo.componentName.flattenToString()}" }) { appInfo ->
                         SidebarAppItem(
                             appInfo = appInfo,
+                            state = windowStates[appInfo.activityInfo.packageName] ?: -1,
                             onClick = { onAppClick(appInfo) },
                             onLongClick = { onAppLongClick(appInfo) }
                         )
@@ -432,6 +437,7 @@ private fun ExtraToolsCard(
 @Composable
 private fun SidebarAppItem(
     appInfo: AppInfo,
+    state: Int,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -493,6 +499,23 @@ private fun SidebarAppItem(
                     tint = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
+        }
+
+        if (state >= 0) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .align(Alignment.TopEnd)
+                    .background(
+                        color = when (state) {
+                            2 -> MaterialTheme.colorScheme.tertiary
+                            1 -> MaterialTheme.colorScheme.secondary
+                            else -> MaterialTheme.colorScheme.primary
+                        },
+                        shape = CircleShape
+                    )
+                    .border(1.dp, MaterialTheme.colorScheme.surface, CircleShape)
+            )
         }
     }
 }

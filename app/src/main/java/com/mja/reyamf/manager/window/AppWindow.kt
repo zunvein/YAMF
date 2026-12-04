@@ -96,6 +96,13 @@ class AppWindow(
         private const val GPU_BLUR_ANIM_IN_MS = 300L
         private const val GPU_BLUR_ANIM_OUT_MS = 300L
         private const val GPU_BLUR_DIM = 1f           
+
+        // Window states reported to system_server for the sidebar badge.
+        const val WINDOW_STATE_VISIBLE = 0
+        const val WINDOW_STATE_MINIMIZED = 1
+        const val WINDOW_STATE_BACKGROUND = 2
+        private const val MIN_DPI = 96
+        private const val CORNER_SNAP_MARGIN_DP = 48
     }
 
     private val themedContext = ContextThemeWrapper(context, R.style.Theme_Reyamf)
@@ -116,6 +123,12 @@ class AppWindow(
     private var isHidden by mutableStateOf(false)
     /** True while the app task is parked in the background; restoring resumes it in place. */
     private var isBackgrounded = false
+    /** True while the Small toggle is on: the window and its dpi are scaled together. */
+    private var smallMode by mutableStateOf(false)
+    /** Scale used when Small was entered; leaving Small divides by the same value. */
+    private var smallScale = 0.65f
+    private var smallBaseDpi = 0
+    private var smallBaseWidthPx = 0
     private var isCollapsed by mutableStateOf(false)
     /** Window offset saved on collapse; the icon drags freely, un-collapsing returns here. */
     private var collapsedWindowX = 0
@@ -298,6 +311,7 @@ class AppWindow(
                         surfaceView = surfaceView,
                         isCollapsed = isCollapsed,
                         isMini = isMini,
+                        isSmall = smallMode,
                         isClosing = isClosing,
                         taskIcon = taskIcon,
                         taskLabel = taskLabel,
@@ -312,6 +326,9 @@ class AppWindow(
                         },
                         onMinimizeBackground = {
                             backgroundWindow()
+                        },
+                        onToggleSmall = {
+                            toggleSmall()
                         },
                         onFullscreen = {
                             YAMFManagerProxy.moveToFullscreen(displayId)
@@ -332,10 +349,19 @@ class AppWindow(
                         },
                         onResizeDelta = { dx, dy ->
                             val density = themedContext.resources.displayMetrics.density
-                            val newW = (previewWidthDp.value + dx / density).coerceAtLeast(120f)
-                            val newH = (previewHeightDp.value + dy / density).coerceAtLeast(160f)
-                            previewWidthDp = newW.dp
-                            previewHeightDp = newH.dp
+                            if (smallMode) {
+                                // Small keeps the dp viewport fixed, so both axes scale together.
+                                val w = previewWidthDp.value
+                                val h = previewHeightDp.value
+                                val scale = 1f + ((dx / density) / w + (dy / density) / h) / 2f
+                                previewWidthDp = (w * scale).coerceAtLeast(120f).dp
+                                previewHeightDp = (h * scale).coerceAtLeast(160f).dp
+                            } else {
+                                val newW = (previewWidthDp.value + dx / density).coerceAtLeast(120f)
+                                val newH = (previewHeightDp.value + dy / density).coerceAtLeast(160f)
+                                previewWidthDp = newW.dp
+                                previewHeightDp = newH.dp
+                            }
                             updateWindowLayoutSize()
                         },
                         onResizeEnd = {
@@ -344,13 +370,7 @@ class AppWindow(
                             windowHeightDp = previewHeightDp
                             rememberSizeForOrientation()
                             updateWindowLayoutSize()
-                            val wPx = previewWidthDp.value.dpToPx().toInt()
-                            val hPx = previewHeightDp.value.dpToPx().toInt()
-                            val targetDpi = calculateDpi(wPx, hPx, calculateScreenInches(wPx, hPx)) - reduceDpiFor(orientation)
-                            if (surfaceView is TextureView) {
-                                (surfaceView as TextureView).surfaceTexture?.setDefaultBufferSize(wPx, hPx)
-                            }
-                            YAMFManagerProxy.resizeVirtualDisplay(displayId, wPx, hPx, targetDpi)
+                            applyVirtualDisplaySize()
                         },
                         onBarTouch = { event ->
                             handleBarTouch(event)
@@ -723,8 +743,115 @@ class AppWindow(
     private fun reduceDpiFor(orientation: Int): Int =
         if (orientation == 1) config.reduceDpiLandscape else config.reduceDPI
 
+    /**
+     * DPI for a window of [wPx] pixels. While Small is on the window keeps the dp viewport it
+     * had when Small was entered, so the app lays out the same UI and only the pixels shrink.
+     */
+    private fun dpiFor(wPx: Int, hPx: Int): Int {
+        if (smallMode && smallBaseWidthPx > 0) {
+            val scaled = smallBaseDpi.toFloat() * wPx / smallBaseWidthPx
+            return (scaled + 0.5f).toInt().coerceAtLeast(MIN_DPI)
+        }
+        return calculateDpi(wPx, hPx, calculateScreenInches(wPx, hPx)) - reduceDpiFor(orientation)
+    }
+
+    /** Applies the current content size + dpi to the VirtualDisplay. */
+    private fun applyVirtualDisplaySize() {
+        val wPx = previewWidthDp.value.dpToPx().toInt()
+        val hPx = previewHeightDp.value.dpToPx().toInt()
+        val dpi = dpiFor(wPx, hPx)
+        newDpi = dpi
+        if (surfaceView is TextureView) {
+            (surfaceView as TextureView).surfaceTexture?.setDefaultBufferSize(wPx, hPx)
+        }
+        YAMFManagerProxy.resizeVirtualDisplay(displayId, wPx, hPx, dpi)
+    }
+
+    /**
+     * Small toggle: the window and its dpi shrink by the same factor, so the app keeps the same
+     * dp viewport and does not re-lay out. Tap again (menu or title bar) to return.
+     */
+    private fun toggleSmall() {
+        if (isDestroyed) return
+        if (smallMode) exitSmall() else enterSmall()
+    }
+
+    private fun enterSmall() {
+        if (smallMode || isDestroyed) return
+        // Older configs deserialize the new field as 0; fall back to the default scale.
+        val scale = config.smallWindowScale.takeIf { it in 0.4f..0.9f } ?: 0.65f
+        val wPx = previewWidthDp.value.dpToPx().toInt()
+        val hPx = previewHeightDp.value.dpToPx().toInt()
+        smallScale = scale
+        smallBaseDpi = dpiFor(wPx, hPx)
+        smallBaseWidthPx = wPx
+        smallMode = true
+        windowWidthDp = previewWidthDp * scale
+        windowHeightDp = previewHeightDp * scale
+        previewWidthDp = windowWidthDp
+        previewHeightDp = windowHeightDp
+        updateWindowLayoutSize()
+        sizeAnimationJob?.cancel()
+        isAnimatingSize = true
+        sizeAnimationJob = CoroutineScope(Dispatchers.Main).launch {
+            delay(260)
+            isAnimatingSize = false
+            if (!isDestroyed && smallMode) {
+                clampToScreen()
+                runCatching { windowManager.updateViewLayout(composeView, params) }
+                applyVirtualDisplaySize()
+            }
+        }
+    }
+
+    private fun exitSmall() {
+        if (!smallMode || isDestroyed) return
+        smallMode = false
+        windowWidthDp = previewWidthDp / smallScale
+        windowHeightDp = previewHeightDp / smallScale
+        previewWidthDp = windowWidthDp
+        previewHeightDp = windowHeightDp
+        updateWindowLayoutSize()
+        sizeAnimationJob?.cancel()
+        isAnimatingSize = true
+        sizeAnimationJob = CoroutineScope(Dispatchers.Main).launch {
+            delay(260)
+            isAnimatingSize = false
+            if (!isDestroyed && !smallMode) {
+                clampToScreen()
+                runCatching { windowManager.updateViewLayout(composeView, params) }
+                applyVirtualDisplaySize()
+            }
+        }
+    }
+
+    /** Screen off: a minimized window that is still rendering can stop for the night. */
+    fun onScreenOff() {
+        if (!isHidden || isDestroyed || isBackgrounded) return
+        backgroundWindow()
+    }
+
+    /** True when the window was dropped close enough to a screen corner. */
+    private fun droppedOnCorner(): Boolean {
+        val margin = CORNER_SNAP_MARGIN_DP.dpToPx()
+        val maxX = horizontalRange().toFloat()
+        val maxY = verticalRange().toFloat()
+        return kotlin.math.abs(params.x).toFloat() >= maxX - margin &&
+            kotlin.math.abs(params.y).toFloat() >= maxY - margin
+    }
+
+    /** Puts the window flush in the corner it was dropped on. */
+    private fun snapToCorner() {
+        val maxX = horizontalRange()
+        val maxY = verticalRange()
+        params.x = if (params.x < 0) -maxX else maxX
+        params.y = if (params.y < 0) -maxY else maxY
+        runCatching { windowManager.updateViewLayout(composeView, params) }
+    }
+
     fun resetWindow() {
         showWindow()
+        smallMode = false
         params.x = 0
         params.y = 0
         windowWidthDp = 200.dp
@@ -733,10 +860,7 @@ class AppWindow(
         previewHeightDp = 300.dp
         params.width = computeTargetWindowWidthPx()
         windowManager.updateViewLayout(composeView, params)
-        val width = 200.dpToPx().toInt()
-        val height = 300.dpToPx().toInt()
-        val targetDpi = calculateDpi(width, height, calculateScreenInches(width, height)) - reduceDpiFor(orientation)
-        YAMFManagerProxy.resizeVirtualDisplay(displayId, width, height, targetDpi)
+        applyVirtualDisplaySize()
     }
 
     private fun scheduleBringViewsToFront() {
@@ -823,6 +947,7 @@ class AppWindow(
     fun hideWindow() {
         if (isHidden || isDestroyed || !::composeView.isInitialized) return
         isHidden = true
+        YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_MINIMIZED)
         params.alpha = 0f
         params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         runCatching { windowManager.updateViewLayout(composeView, params) }
@@ -838,6 +963,7 @@ class AppWindow(
         isBackgrounded = true
         YAMFManagerProxy.backgroundTask(displayId)
         hideWindow()
+        YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_BACKGROUND)
     }
 
     fun showWindow() {
@@ -856,6 +982,7 @@ class AppWindow(
     private fun revealWindow() {
         if (!isHidden || isDestroyed) return
         isHidden = false
+        YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_VISIBLE)
         // A window hidden in landscape can land half off the portrait screen.
         clampToScreen()
         params.alpha = 1f
@@ -871,6 +998,9 @@ class AppWindow(
      */
     fun rotate(rotation: Int) {
         if (isDestroyed) return
+        // Small is a zoom of the size the window had; leave it before swapping orientations so
+        // the stored size is the normal one, not the shrunken one.
+        if (smallMode) exitSmall()
         val newOrientation = if (rotation == 1 || rotation == 3) 1 else 0
         if (newOrientation == orientation) return
         rememberSizeForOrientation()
@@ -902,13 +1032,7 @@ class AppWindow(
             if (!isDestroyed) {
                 clampToScreen()
                 runCatching { windowManager.updateViewLayout(composeView, params) }
-                val wPx = previewWidthDp.value.dpToPx().toInt()
-                val hPx = previewHeightDp.value.dpToPx().toInt()
-                val dpi = calculateDpi(wPx, hPx, calculateScreenInches(wPx, hPx)) - reduceDpiFor(orientation)
-                if (surfaceView is TextureView) {
-                    (surfaceView as TextureView).surfaceTexture?.setDefaultBufferSize(wPx, hPx)
-                }
-                YAMFManagerProxy.resizeVirtualDisplay(displayId, wPx, hPx, dpi)
+                applyVirtualDisplaySize()
             }
         }
     }
@@ -986,13 +1110,13 @@ class AppWindow(
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
         if (!isMini && !isCollapsed) {
-            newDpi = calculateDpi(width, height, calculateScreenInches(width, height)) - reduceDpiFor(orientation)
+            newDpi = dpiFor(width, height)
             YAMFManagerProxy.resizeVirtualDisplay(displayId, width, height, newDpi)
             surface.setDefaultBufferSize(width, height)
             halfWidth = width % 2
             halfHeight = height % 2
         } else {
-            newDpi = calculateDpi(width, height, calculateScreenInches(width, height)) - reduceDpiFor(orientation)
+            newDpi = dpiFor(width * 2 + halfWidth, height * 2 + halfHeight)
             YAMFManagerProxy.resizeVirtualDisplay(displayId, width * 2 + halfWidth, height * 2 + halfHeight, newDpi)
             surface.setDefaultBufferSize(width * 2 + halfWidth, height * 2 + halfHeight)
         }
@@ -1004,7 +1128,7 @@ class AppWindow(
     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
         if (isResizingLayout || isAnimatingSize || isCollapsed || isMini) return
         if (isResize) {
-            newDpi = calculateDpi(width, height, calculateScreenInches(width, height)) - reduceDpiFor(orientation)
+            newDpi = dpiFor(width, height)
             YAMFManagerProxy.resizeVirtualDisplay(displayId, width, height, newDpi)
             surface.setDefaultBufferSize(width, height)
             halfWidth = width % 2
@@ -1075,7 +1199,7 @@ class AppWindow(
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         if (isResizingLayout || isAnimatingSize || isCollapsed || isMini) return
-        newDpi = calculateDpi(width, height, calculateScreenInches(width, height)) - reduceDpiFor(orientation)
+        newDpi = dpiFor(width, height)
         YAMFManagerProxy.resizeVirtualDisplay(displayId, width, height, newDpi)
     }
 
@@ -1131,7 +1255,10 @@ class AppWindow(
                 velocityTracker = null
                 if (isDraggingBar) {
                     isDraggingBar = false
-                    if (tracker != null && event.source != InputDevice.SOURCE_MOUSE) {
+                    if (!smallMode && droppedOnCorner()) {
+                        snapToCorner()
+                        enterSmall()
+                    } else if (tracker != null && event.source != InputDevice.SOURCE_MOUSE) {
                         tracker.addScreenEvent(event)
                         tracker.computeCurrentVelocity(1000)
                         startFling(tracker.xVelocity, tracker.yVelocity)
@@ -1155,6 +1282,7 @@ class AppWindow(
                             }
                         }, 260)
                     }
+                    smallMode -> exitSmall()
                     isMini -> restoreMini()
                 }
                 tracker?.recycle()

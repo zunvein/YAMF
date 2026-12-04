@@ -55,6 +55,7 @@ import com.mja.reyamf.xposed.IAppIconCallback
 import com.mja.reyamf.xposed.IAppListCallback
 import com.mja.reyamf.xposed.IOpenCountListener
 import com.mja.reyamf.xposed.IWindowClient
+import com.mja.reyamf.xposed.IWindowStateCallback
 import com.mja.reyamf.xposed.IYAMFManager
 import com.mja.reyamf.xposed.hook.HookLauncher
 import com.mja.reyamf.xposed.utils.Instances
@@ -93,6 +94,9 @@ class VirtualDisplaySession(
      */
     @Volatile
     var backgroundedTaskId: Int = -1
+    /** 0 = visible, 1 = minimized (still rendering), 2 = parked in the background. */
+    @Volatile
+    var windowState: Int = 0
 
     fun release() {
         runCatching { Instances.iWindowManager.removeRotationWatcher(rotationWatcher) }
@@ -1063,6 +1067,32 @@ object YAMFManager : IYAMFManager.Stub() {
             log(TAG, "tasks $reason display=$displayId dump failed", t)
         } finally {
             Binder.restoreCallingIdentity(token)
+        }
+    }
+
+    override fun setWindowState(displayId: Int, state: Int) {
+        sessions[displayId]?.windowState = state
+    }
+
+    /**
+     * Sends every window's package + state to the sidebar. The manager app cannot see the
+     * VirtualDisplay sessions, so this is how it knows which apps are running, minimized or
+     * parked in the background.
+     */
+    override fun getWindowStates(callback: IWindowStateCallback) {
+        runMain {
+            runCatching {
+                sessions.forEach { (displayId, session) ->
+                    val state = session.windowState
+                    displayPackages[displayId]?.forEach { app ->
+                        callback.onWindowState(app.packageName, state)
+                    }
+                }
+            }.onFailure {
+                log(TAG, "getWindowStates failed", it)
+            }
+            runCatching { callback.onFinished() }
+                .onFailure { log(TAG, "getWindowStates: onFinished failed", it) }
         }
     }
 

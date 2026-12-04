@@ -69,6 +69,7 @@ fun AppWindowScreen(
     surfaceView: View,
     isCollapsed: Boolean,
     isMini: Boolean,
+    isSmall: Boolean,
     isClosing: Boolean,
     taskIcon: Bitmap?,
     taskLabel: String,
@@ -78,6 +79,7 @@ fun AppWindowScreen(
     onBack: () -> Unit,
     onMinimize: () -> Unit,
     onMinimizeBackground: () -> Unit,
+    onToggleSmall: () -> Unit,
     onFullscreen: () -> Unit,
     onCollapse: () -> Unit,
     onClose: () -> Unit,
@@ -201,6 +203,8 @@ fun AppWindowScreen(
                                         onBack = onBack,
                                         onMinimize = onMinimize,
                                         onMinimizeBackground = onMinimizeBackground,
+                                        onToggleSmall = onToggleSmall,
+                                        isSmall = isSmall,
                                         onFullscreen = onFullscreen,
                                         onCollapse = onCollapse,
                                         onClose = onClose,
@@ -283,6 +287,8 @@ private fun TitleBar(
     onBack: () -> Unit,
     onMinimize: () -> Unit,
     onMinimizeBackground: () -> Unit,
+    onToggleSmall: () -> Unit,
+    isSmall: Boolean,
     onFullscreen: () -> Unit,
     onCollapse: () -> Unit,
     onClose: () -> Unit,
@@ -371,6 +377,21 @@ private fun TitleBar(
                     onClick = {
                         menuOpen = false
                         onMinimizeBackground()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.small_window)) },
+                    leadingIcon = {
+                        Icon(painterResource(R.drawable.ic_picture_in_picture_alt_24), contentDescription = null)
+                    },
+                    trailingIcon = {
+                        if (isSmall) {
+                            Icon(painterResource(R.drawable.ic_round_check_circle_24), contentDescription = null)
+                        }
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onToggleSmall()
                     }
                 )
                 DropdownMenuItem(

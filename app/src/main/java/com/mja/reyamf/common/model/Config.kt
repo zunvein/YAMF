@@ -30,6 +30,8 @@ data class Config(
     var defaultWindowHeightLandscape: Int = 280,
     /** DPI reduction applied to landscape windows. */
     var reduceDpiLandscape: Int = 50,
+    /** Small toggle: the window and its dpi shrink by this factor together. */
+    var smallWindowScale: Float = 0.65f,
     /** Landscape window placement: 0=center, 1=left, 2=right, 3=follow sidebar. */
     var landscapeWindowPlacement: Int = 3,
     /** Minimum distance from the landscape screen edge, in dp. */

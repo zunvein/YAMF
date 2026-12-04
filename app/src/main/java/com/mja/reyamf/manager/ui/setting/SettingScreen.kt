@@ -140,6 +140,30 @@ fun SettingScreen(
                     )
                 }
 
+                var smallScale by remember(config.smallWindowScale) {
+                    mutableFloatStateOf(
+                        config.smallWindowScale.takeIf { it in 0.4f..0.9f } ?: 0.65f
+                    )
+                }
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(stringResource(R.string.small_window_scale))
+                        Text("${(smallScale * 100).toInt()}%")
+                    }
+                    Slider(
+                        value = smallScale,
+                        onValueChange = { smallScale = (it * 20f).toInt() / 20f },
+                        onValueChangeFinished = {
+                            viewModel.setSmallWindowScale(smallScale)
+                        },
+                        valueRange = 0.4f..0.9f,
+                        steps = 9
+                    )
+                }
+
                 SettingSwitchRow(
                     title = stringResource(R.string.colored_controller),
                     checked = config.coloredController,
