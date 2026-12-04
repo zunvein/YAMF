@@ -13,6 +13,7 @@ import com.mja.reyamf.common.runMain
 import com.mja.reyamf.xposed.compat.XpParam
 import com.mja.reyamf.xposed.compat.argTypes
 import com.mja.reyamf.xposed.compat.args
+import com.mja.reyamf.xposed.compat.callMethod
 import com.mja.reyamf.xposed.compat.getIntField
 import com.mja.reyamf.xposed.compat.getObjectField
 import com.mja.reyamf.xposed.compat.hookBefore
@@ -35,6 +36,10 @@ import com.mja.reyamf.xposed.utils.log
  *   • When the target package AND user match an active reYAMF virtual display and the launch
  *     isn't already targeting that display, ABORTS/KILLS the original launch (`param.result = START_ABORTED`)
  *     and relaunches the cloned Intent directly targeting `launchDisplayId = targetDisplayId`.
+ *   • Never touches a launch whose source activity already lives on that same display: in-app
+ *     navigation (a story tag opening a profile) must keep its caller task, its
+ *     startActivityForResult contract and its ActivityOptions. The framework keeps such a
+ *     launch on the source display by itself.
  *   • Uses a ThreadLocal [relaunching] flag so our synchronous relaunch passes through untouched.
  */
 object ActivityStarterHook {
@@ -147,7 +152,8 @@ object ActivityStarterHook {
             userId = userId,
             requestActivityInfo = requestActivityInfo,
             existingLaunchDisplayId = existingLaunchDisplayId,
-            sourceTag = "execute"
+            sourceTag = "execute",
+            sourceStarter = starter
         )
     }
 
@@ -166,7 +172,8 @@ object ActivityStarterHook {
             userId = 0,
             requestActivityInfo = null,
             existingLaunchDisplayId = null,
-            sourceTag = "atms"
+            sourceTag = "atms",
+            sourceStarter = null
         )
     }
 
@@ -181,7 +188,8 @@ object ActivityStarterHook {
         userId: Int,
         requestActivityInfo: ActivityInfo?,
         existingLaunchDisplayId: Int?,
-        sourceTag: String
+        sourceTag: String,
+        sourceStarter: Any?
     ) {
         val activeSessions = YAMFManager.hasActiveSessions()
 
@@ -226,6 +234,18 @@ object ActivityStarterHook {
 
         if (existingLaunchDisplayId == targetDisplayId) {
             log(TAG, "Skip: $targetPackage is already targeting display $targetDisplayId")
+            return
+        }
+
+        // In-app navigation inside a window (story tag -> profile, post -> comments) must run
+        // untouched: aborting it drops the caller task, the startActivityForResult result and
+        // the caller's ActivityOptions, which reads as "the tap does nothing". The framework
+        // already keeps a launch from an activity on display N on display N.
+        if (sourceDisplayId(sourceStarter)?.let { it == targetDisplayId } == true) {
+            log(
+                TAG,
+                "Skip: $targetPackage starts from display $targetDisplayId, the same window ($sourceTag)"
+            )
             return
         }
 
@@ -283,6 +303,27 @@ object ActivityStarterHook {
             Binder.restoreCallingIdentity(token)
             relaunching.set(false)
         }
+    }
+
+    /**
+     * Display of the activity that starts the new one, or null when the framework does not
+     * expose a source record (service or notification launches) or the field moved.
+     * Returning null keeps the previous redirect behaviour.
+     */
+    private fun sourceDisplayId(starter: Any?): Int? {
+        val record = runCatching { getObjectField(starter, "mSourceRecord") }.getOrNull()
+            ?: runCatching {
+                getObjectField(getObjectField(starter, "mRequest"), "sourceRecord")
+            }.getOrNull()
+            ?: return null
+        runCatching { callMethod(record, "getDisplayId") as? Int }.getOrNull()?.let { return it }
+        runCatching {
+            callMethod(record, "getTask")?.let { task -> callMethod(task, "getDisplayId") as? Int }
+        }.getOrNull()?.let { return it }
+        runCatching {
+            callMethod(record, "getDisplay")?.let { display -> callMethod(display, "getDisplayId") as? Int }
+        }.getOrNull()?.let { return it }
+        return runCatching { getIntField(record, "mDisplayId") }.getOrNull()
     }
 
     private fun resolveTarget(
