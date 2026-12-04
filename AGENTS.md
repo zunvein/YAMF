@@ -37,6 +37,16 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   lives on the target display. Aborting it cancels `startActivityForResult` and
   drops the caller task and its `ActivityOptions`; that is why taps on Instagram
   story tags used to do nothing.
+- Every VirtualDisplay gets a system home task, and the launch that creates it
+  carries `android.intent.category.SECONDARY_HOME`, not `CATEGORY_HOME`. Redirecting
+  it puts the launcher on top of an existing window ("my Instagram window became
+  launcher3"). Skip both categories.
+- Logcat on the test phone keeps only `APM_AudioPolicyManager` lines, and LSPosed's
+  module log is empty there. `log()` mirrors every line to `/data/system/reYAMF.log`
+  (root-readable, 512 KB with one rotation, module version on the first line).
+  Read that file instead of guessing; it is the only working evidence channel.
+- `resolveActivity(CATEGORY_HOME)` is useless on the test phone: it has two home
+  apps (Flower and the itel Quickstep launcher), so the resolver answers instead.
 - `KEYCODE_BACK` / `KEYCODE_HOME` injection needs `setDisplayId` via reflection;
   the field is hidden API, so a wrong `argTypes` silently no-ops.
 - Release builds are minified. New reflection targets need a proguard keep rule.
