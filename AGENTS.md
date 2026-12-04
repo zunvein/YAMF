@@ -26,9 +26,17 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
 - Window orientation follows the **default display** (`WindowService`'s
   DisplayManager listener), not the VirtualDisplay. Each `AppWindow` keeps its own
   size per orientation; rotating swaps to it and resizes the VirtualDisplay once.
+- A task that leaves a VirtualDisplay for display 0 must end up fullscreen
+  (`moveTaskToMainDisplay`). `moveRootTaskToDisplay` alone keeps the freeform mode
+  and strands the app as a floating-sized window with no chrome; the launcher then
+  reuses that task and the app stops opening normally.
 
 ## Gotchas
 
+- `ActivityStarterHook` must not redirect a launch whose source activity already
+  lives on the target display. Aborting it cancels `startActivityForResult` and
+  drops the caller task and its `ActivityOptions`; that is why taps on Instagram
+  story tags used to do nothing.
 - `KEYCODE_BACK` / `KEYCODE_HOME` injection needs `setDisplayId` via reflection;
   the field is hidden API, so a wrong `argTypes` silently no-ops.
 - Release builds are minified. New reflection targets need a proguard keep rule.

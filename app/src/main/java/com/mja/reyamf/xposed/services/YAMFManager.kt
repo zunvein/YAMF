@@ -36,9 +36,11 @@ import android.view.WindowManagerHidden
 import com.mja.reyamf.xposed.compat.argTypes
 import com.mja.reyamf.xposed.compat.XpEnv
 import com.mja.reyamf.xposed.compat.args
+import com.mja.reyamf.xposed.compat.callMethod
 import com.mja.reyamf.xposed.compat.getIntField
 import com.mja.reyamf.xposed.compat.getObject
 import com.mja.reyamf.xposed.compat.getObjectAs
+import com.mja.reyamf.xposed.compat.getObjectField
 import com.mja.reyamf.xposed.compat.invokeMethod
 import com.mja.reyamf.xposed.compat.invokeMethodAs
 import com.mja.reyamf.BuildConfig
@@ -93,6 +95,8 @@ class VirtualDisplaySession(
 
 object YAMFManager : IYAMFManager.Stub() {
     private const val TAG = "reYAMFManager"
+
+    private const val WINDOWING_MODE_FULLSCREEN = 1
 
     const val ACTION_GET_LAUNCHER_CONFIG = "com.mja.reyamf.ACTION_GET_LAUNCHER_CONFIG"
     const val ACTION_OPEN_APP = "com.mja.reyamf.action.OPEN_APP"
@@ -858,9 +862,42 @@ object YAMFManager : IYAMFManager.Stub() {
         try {
             runMain {
                 getTopRootTask(displayId)?.let { task ->
-                    Instances.activityTaskManager.moveRootTaskToDisplay(task.taskId, 0)
+                    moveTaskToMainDisplay(task.taskId)
                 }
             }
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
+    }
+
+    /**
+     * Moves a task that is leaving a virtual display onto the main display and puts it back in
+     * fullscreen mode.
+     *
+     * moveRootTaskToDisplay alone keeps the task's freeform windowing mode, so the app is left
+     * on the home screen at its floating-window size with no chrome. The launcher then reuses
+     * that task instead of opening the app normally, and the app looks broken until the task is
+     * cleared. WindowManagerService.setWindowingMode is the call ATMS used to expose as
+     * setTaskWindowingMode; it reparents the task into the display's fullscreen root task.
+     */
+    private fun moveTaskToMainDisplay(taskId: Int) {
+        val token = Binder.clearCallingIdentity()
+        try {
+            runCatching {
+                Instances.activityTaskManager.moveRootTaskToDisplay(taskId, 0)
+            }.onFailure {
+                log(TAG, "moveTaskToMainDisplay: move failed for task=$taskId", it)
+            }
+            val mode = runCatching {
+                val windowManagerService = getObjectField(activityManagerService, "mWindowManager")
+                val root = getObjectField(windowManagerService, "mRoot")
+                val task = callMethod(root, "anyTaskForId", taskId)
+                callMethod(task, "setWindowingMode", WINDOWING_MODE_FULLSCREEN)
+                callMethod(task, "getWindowingMode") as? Int
+            }.onFailure {
+                log(TAG, "moveTaskToMainDisplay: could not restore fullscreen for task=$taskId", it)
+            }.getOrNull()
+            log(TAG, "moveTaskToMainDisplay: task=$taskId -> display 0, windowingMode=$mode")
         } finally {
             Binder.restoreCallingIdentity(token)
         }
@@ -896,7 +933,7 @@ object YAMFManager : IYAMFManager.Stub() {
                                 if (!removed) {
                                     log(TAG, "destroyWindow: task=${task.taskId} not removed, moving to display 0")
                                     runCatching {
-                                        Instances.activityTaskManager.moveRootTaskToDisplay(task.taskId, 0)
+                                        moveTaskToMainDisplay(task.taskId)
                                     }.onFailure {
                                         log(TAG, "destroyWindow: fallback move failed for task=${task.taskId}", it)
                                     }
