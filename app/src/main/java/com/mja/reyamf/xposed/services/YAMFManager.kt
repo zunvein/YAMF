@@ -109,6 +109,9 @@ object YAMFManager : IYAMFManager.Stub() {
     private const val TAG = "reYAMFManager"
 
     private const val WINDOWING_MODE_FULLSCREEN = 1
+    /** ActivityTaskManager activity types; a task of these kinds is not ours to finish. */
+    private const val ACTIVITY_TYPE_HOME = 2
+    private const val ACTIVITY_TYPE_RECENTS = 3
 
     /**
      * How long a display may look empty before the window is torn down. An app that switches
@@ -1019,14 +1022,24 @@ object YAMFManager : IYAMFManager.Stub() {
                 val task = windowTask(taskId)
                 var moved = false
                 if (task != null) {
+                    // Task.moveToFront(String) is package-private and the two-argument overload
+                    // is stripped by R8 on this ROM, so pass exactly one argument.
                     moved = runCatching {
-                        callMethod(task, "moveToFront", "yamf-restore", null)
+                        callMethod(task, "moveToFront", "yamf-restore")
                     }.onFailure {
                         log(TAG, "restoreTask display=$displayId moveToFront failed", it)
                     }.isSuccess
                 }
                 if (!moved) {
-                    // Fallback: re-adding the task to its own display puts it back on top.
+                    moved = runCatching {
+                        Instances.activityManager.moveTaskToFront(taskId, 0)
+                        true
+                    }.onFailure {
+                        log(TAG, "restoreTask display=$displayId activityManager fallback failed", it)
+                    }.getOrDefault(false)
+                }
+                if (!moved) {
+                    // Last resort: re-adding the task to its own display puts it back on top.
                     moved = runCatching {
                         Instances.activityTaskManager.moveRootTaskToDisplay(taskId, displayId)
                         true
@@ -1051,6 +1064,21 @@ object YAMFManager : IYAMFManager.Stub() {
     }.onFailure {
         log(TAG, "windowTask: lookup failed for task=$taskId", it)
     }.getOrNull()
+
+    /**
+     * Activity type of a task, or null when this ROM hides the accessor. A display's home task
+     * has no base intent: ATMS.removeTask() throws an NPE on it and the half-finished removal
+     * leaves the display's insets state inconsistent. Never finish one by hand.
+     */
+    private fun taskActivityType(taskId: Int): Int? {
+        val task = windowTask(taskId) ?: return null
+        runCatching { callMethod(task, "getActivityType") as? Int }.getOrNull()?.let { return it }
+        val isHome = runCatching { callMethod(task, "isActivityTypeHome") as? Boolean }.getOrNull()
+        return if (isHome == true) ACTIVITY_TYPE_HOME else null
+    }
+
+    private fun isSystemTask(activityType: Int?): Boolean =
+        activityType == ACTIVITY_TYPE_HOME || activityType == ACTIVITY_TYPE_RECENTS
 
     /** Logs every root task on [displayId] so background/restore effects are verifiable. */
     private fun dumpDisplayTasks(displayId: Int, reason: String) {
@@ -1154,13 +1182,29 @@ object YAMFManager : IYAMFManager.Stub() {
                     try {
                         Instances.activityTaskManager.getAllRootTaskInfosOnDisplay(displayId)
                             .forEach { task ->
+                                val activityType = taskActivityType(task.taskId)
+                                if (isSystemTask(activityType)) {
+                                    // The display's own home/recents task. Finishing it by hand
+                                    // throws inside ATMS and corrupts the insets state; the
+                                    // display teardown below finishes it instead.
+                                    log(
+                                        TAG,
+                                        "destroyWindow: display=$displayId task=${task.taskId} " +
+                                            "activityType=$activityType is home/recents, leaving it"
+                                    )
+                                    return@forEach
+                                }
                                 val removed = runCatching {
                                     Instances.activityTaskManager.removeTask(task.taskId)
                                 }.getOrElse { e ->
                                     log(TAG, "destroyWindow: removeTask failed for task=${task.taskId}", e)
                                     false
                                 }
-                                log(TAG, "destroyWindow: display=$displayId task=${task.taskId} removed=$removed")
+                                log(
+                                    TAG,
+                                    "destroyWindow: display=$displayId task=${task.taskId} " +
+                                        "activityType=$activityType removed=$removed"
+                                )
                                 if (!removed) {
                                     log(TAG, "destroyWindow: task=${task.taskId} not removed, moving to display 0")
                                     runCatching {

@@ -140,9 +140,14 @@ fun SettingScreen(
                     )
                 }
 
-                var smallScale by remember(config.smallWindowScale) {
+                // Two scales: the width sets the zoom, the height decides how much of the app's
+                // dp height survives. Dropping the height alone makes a landscape window
+                // shorter (the app reflows) without shrinking its text.
+                var smallWidth by remember(config.smallWindowWidthScale) {
                     mutableFloatStateOf(
-                        config.smallWindowScale.takeIf { it in 0.4f..0.9f } ?: 0.65f
+                        config.smallWindowWidthScale.takeIf { it in 0.4f..0.9f }
+                            ?: config.smallWindowScale.takeIf { it in 0.4f..0.9f }
+                            ?: 0.65f
                     )
                 }
                 Column {
@@ -150,14 +155,40 @@ fun SettingScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(stringResource(R.string.small_window_scale))
-                        Text("${(smallScale * 100).toInt()}%")
+                        Text(stringResource(R.string.small_window_width))
+                        Text("${(smallWidth * 100).toInt()}%")
                     }
                     Slider(
-                        value = smallScale,
-                        onValueChange = { smallScale = (it * 20f).toInt() / 20f },
+                        value = smallWidth,
+                        onValueChange = { smallWidth = (it * 20f).toInt() / 20f },
                         onValueChangeFinished = {
-                            viewModel.setSmallWindowScale(smallScale)
+                            viewModel.setSmallWindowWidthScale(smallWidth)
+                        },
+                        valueRange = 0.4f..0.9f,
+                        steps = 9
+                    )
+                }
+
+                var smallHeight by remember(config.smallWindowHeightScale) {
+                    mutableFloatStateOf(
+                        config.smallWindowHeightScale.takeIf { it in 0.4f..0.9f }
+                            ?: config.smallWindowScale.takeIf { it in 0.4f..0.9f }
+                            ?: 0.65f
+                    )
+                }
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(stringResource(R.string.small_window_height))
+                        Text("${(smallHeight * 100).toInt()}%")
+                    }
+                    Slider(
+                        value = smallHeight,
+                        onValueChange = { smallHeight = (it * 20f).toInt() / 20f },
+                        onValueChangeFinished = {
+                            viewModel.setSmallWindowHeightScale(smallHeight)
                         },
                         valueRange = 0.4f..0.9f,
                         steps = 9

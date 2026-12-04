@@ -13,6 +13,7 @@ import android.graphics.Bitmap
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.PixelFormat
+import android.graphics.Point
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.SurfaceTexture
@@ -103,6 +104,8 @@ class AppWindow(
         const val WINDOW_STATE_BACKGROUND = 2
         private const val MIN_DPI = 96
         private const val CORNER_SNAP_MARGIN_DP = 48
+        /** Height of the window's title bar, matching TITLE_BAR_HEIGHT in AppWindowScreen. */
+        private const val TITLE_BAR_HEIGHT_DP = 34f
     }
 
     private val themedContext = ContextThemeWrapper(context, R.style.Theme_Reyamf)
@@ -125,8 +128,9 @@ class AppWindow(
     private var isBackgrounded = false
     /** True while the Small toggle is on: the window and its dpi are scaled together. */
     private var smallMode by mutableStateOf(false)
-    /** Scale used when Small was entered; leaving Small divides by the same value. */
-    private var smallScale = 0.65f
+    /** Scales used when Small was entered; leaving Small divides by the same values. */
+    private var smallScaleWidth = 0.65f
+    private var smallScaleHeight = 0.65f
     private var smallBaseDpi = 0
     private var smallBaseWidthPx = 0
     private var isCollapsed by mutableStateOf(false)
@@ -275,21 +279,27 @@ class AppWindow(
             y = 0
         }
 
-        val defaultW = if (orientation == 1) config.defaultWindowWidthLandscape else config.defaultWindowWidth
-        val defaultH = if (orientation == 1) config.defaultWindowHeightLandscape else config.defaultWindowHeight
+        val wantedW = if (orientation == 1) config.defaultWindowWidthLandscape else config.defaultWindowWidth
+        val wantedH = if (orientation == 1) config.defaultWindowHeightLandscape else config.defaultWindowHeight
+        // A landscape default (or a size remembered from the other orientation) can be taller
+        // than the screen it opens on; never create a window that does not fit.
+        val (defaultW, defaultH) = clampSizeToScreen(wantedW.toFloat(), wantedH.toFloat())
         windowWidthDp = defaultW.dp
         windowHeightDp = defaultH.dp
         previewWidthDp = defaultW.dp
         previewHeightDp = defaultH.dp
-        newDpi = calculateDpi(defaultW, defaultH, calculateScreenInches(defaultW, defaultH)) - reduceDpiFor(orientation)
+        newDpi = calculateDpi(
+            defaultW.toInt(), defaultH.toInt(),
+            calculateScreenInches(defaultW.toInt(), defaultH.toInt())
+        ) - reduceDpiFor(orientation)
         originalWidthPx = defaultW.dpToPx().toInt()
         originalHeightPx = defaultH.dpToPx().toInt()
         if (orientation == 1) {
-            landscapeWidthDp = defaultW.toFloat()
-            landscapeHeightDp = defaultH.toFloat()
+            landscapeWidthDp = defaultW
+            landscapeHeightDp = defaultH
         } else {
-            portraitWidthDp = defaultW.toFloat()
-            portraitHeightDp = defaultH.toFloat()
+            portraitWidthDp = defaultW
+            portraitHeightDp = defaultH
         }
         applyLandscapePlacement()
 
@@ -778,16 +788,20 @@ class AppWindow(
 
     private fun enterSmall() {
         if (smallMode || isDestroyed) return
-        // Older configs deserialize the new field as 0; fall back to the default scale.
-        val scale = config.smallWindowScale.takeIf { it in 0.4f..0.9f } ?: 0.65f
+        // Older configs deserialize the per-axis fields as 0; fall back to the single scale
+        // that shipped before them, then to the default.
+        val legacy = config.smallWindowScale.takeIf { it in 0.4f..0.9f } ?: 0.65f
+        val scaleWidth = config.smallWindowWidthScale.takeIf { it in 0.4f..0.9f } ?: legacy
+        val scaleHeight = config.smallWindowHeightScale.takeIf { it in 0.4f..0.9f } ?: legacy
         val wPx = previewWidthDp.value.dpToPx().toInt()
         val hPx = previewHeightDp.value.dpToPx().toInt()
-        smallScale = scale
+        smallScaleWidth = scaleWidth
+        smallScaleHeight = scaleHeight
         smallBaseDpi = dpiFor(wPx, hPx)
         smallBaseWidthPx = wPx
         smallMode = true
-        windowWidthDp = previewWidthDp * scale
-        windowHeightDp = previewHeightDp * scale
+        windowWidthDp = previewWidthDp * scaleWidth
+        windowHeightDp = previewHeightDp * scaleHeight
         previewWidthDp = windowWidthDp
         previewHeightDp = windowHeightDp
         updateWindowLayoutSize()
@@ -807,8 +821,8 @@ class AppWindow(
     private fun exitSmall() {
         if (!smallMode || isDestroyed) return
         smallMode = false
-        windowWidthDp = previewWidthDp / smallScale
-        windowHeightDp = previewHeightDp / smallScale
+        windowWidthDp = previewWidthDp / smallScaleWidth
+        windowHeightDp = previewHeightDp / smallScaleHeight
         previewWidthDp = windowWidthDp
         previewHeightDp = windowHeightDp
         updateWindowLayoutSize()
@@ -1015,10 +1029,11 @@ class AppWindow(
         } else {
             if (portraitHeightDp > 0f) portraitHeightDp else config.defaultWindowHeight.toFloat()
         }
-        previewWidthDp = w.dp
-        previewHeightDp = h.dp
-        windowWidthDp = w.dp
-        windowHeightDp = h.dp
+        val (clampedW, clampedH) = clampSizeToScreen(w, h)
+        previewWidthDp = clampedW.dp
+        previewHeightDp = clampedH.dp
+        windowWidthDp = clampedW.dp
+        windowHeightDp = clampedH.dp
         updateWindowLayoutSize()
         applyLandscapePlacement()
 
@@ -1106,6 +1121,28 @@ class AppWindow(
         params.x = params.x.coerceIn(-hRange, hRange)
         params.y = params.y.coerceIn(-vRange, vRange)
         if (isCollapsed) rememberIconPosition()
+    }
+
+    /**
+     * Largest content size (dp) that still fits on the current screen. The title bar sits on
+     * top of this height, so a landscape window sized in portrait can be taller than the
+     * landscape screen if it is not clamped.
+     */
+    @Suppress("DEPRECATION")
+    private fun clampSizeToScreen(widthDp: Float, heightDp: Float): Pair<Float, Float> {
+        val density = context.resources.displayMetrics.density
+        // The Display size follows the rotation immediately; the app's own resources can still
+        // report the old orientation while rotate() is running.
+        val size = Point()
+        val display = (context.getSystemService(DISPLAY_SERVICE) as? DisplayManager)
+            ?.getDisplay(Display.DEFAULT_DISPLAY)
+        display?.getSize(size)
+        val widthPx = if (size.x > 0) size.x else context.resources.displayMetrics.widthPixels
+        val heightPx = if (size.y > 0) size.y else context.resources.displayMetrics.heightPixels
+        val maxWidth = (widthPx / density - 8f).coerceAtLeast(120f)
+        val maxHeight = (heightPx / density - TITLE_BAR_HEIGHT_DP - 12f)
+            .coerceAtLeast(160f)
+        return widthDp.coerceAtMost(maxWidth) to heightDp.coerceAtMost(maxHeight)
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {

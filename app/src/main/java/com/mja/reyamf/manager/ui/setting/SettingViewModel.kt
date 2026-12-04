@@ -35,6 +35,12 @@ class SettingViewModel @Inject constructor(
 
     fun setSmallWindowScale(value: Float) = updateConfig { it.copy(smallWindowScale = value) }
 
+    fun setSmallWindowWidthScale(value: Float) =
+        updateConfig { it.copy(smallWindowWidthScale = value) }
+
+    fun setSmallWindowHeightScale(value: Float) =
+        updateConfig { it.copy(smallWindowHeightScale = value) }
+
     fun setColoredController(enabled: Boolean) = updateConfig { it.copy(coloredController = enabled) }
 
     fun setSurfaceView(index: Int) = updateConfig { it.copy(surfaceView = index) }

@@ -30,6 +30,12 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   (`moveTaskToMainDisplay`). `moveRootTaskToDisplay` alone keeps the freeform mode
   and strands the app as a floating-sized window with no chrome; the launcher then
   reuses that task and the app stops opening normally.
+- Closing a window must never `removeTask()` the display's own home/recents task. That task
+  has no base intent, ATMS throws an NPE on it, and the half-finished removal leaves the
+  display's insets state inconsistent. `destroyWindow` skips activity types 2 and 3 and lets
+  the display release finish them.
+- Small mode scales pixels and dpi together: `dpiFor()` follows the width, so the app keeps
+  its dp width and only its dp height changes when the width and height scales differ.
 
 ## Gotchas
 
@@ -50,6 +56,16 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
 - `KEYCODE_BACK` / `KEYCODE_HOME` injection needs `setDisplayId` via reflection;
   the field is hidden API, so a wrong `argTypes` silently no-ops.
 - Release builds are minified. New reflection targets need a proguard keep rule.
+- `Task.moveToFront(String)` is package-private and the two-argument overload is gone on this
+  ROM; `callMethod(task, "moveToFront", reason)` with exactly one argument is the working one.
+- `InsetsStateController.getControlsForDispatch()` can return an array with null entries. The
+  empty IME control target dereferences them inside WindowManagerService, so the NPE reaches
+  the caller (`IWindowSession.relayout`/`remove`) or, from the crash dialog's `addWindow` on
+  the UI thread, kills system_server and soft-reboots the phone. `HookSystem` filters the
+  nulls; the log line is `insets: dropped N null control(s)`.
+- A landscape window can be taller than the landscape screen (defaults, or a size remembered
+  from portrait). `clampSizeToScreen()` caps it against the Display's current size, which
+  follows the rotation before the app's own resources do.
 - The module is bound to the installed APK version: changing the module while
   windows are open can crash the system. Reboot after install.
 - `compileSdk = 37` needs the platform installed in CI (`sdkmanager
