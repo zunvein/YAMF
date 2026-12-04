@@ -45,6 +45,9 @@ import com.mja.reyamf.xposed.utils.log
 object ActivityStarterHook {
     private const val TAG = "reYAMF_IntentRedirect"
 
+    /** Intent.CATEGORY_SECONDARY_HOME; the constant is hidden in the public SDK. */
+    private const val CATEGORY_SECONDARY_HOME = "android.intent.category.SECONDARY_HOME"
+
     /**
      * ActivityManager.START_ABORTED (positive 102 in AOSP, fallback 102).
      * Returning a non-negative START_* code aborts the ActivityStarter without causing
@@ -226,11 +229,11 @@ object ActivityStarterHook {
             return
         }
 
-        // The system starts a home task on every virtual display. Redirecting that launch puts
-        // the launcher on top of an existing window ("my Instagram window turned into
-        // launcher3") instead of the new display that asked for it.
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
-            log(TAG, "Skip: home launch for $targetPackage")
+        // The system starts a home task on every virtual display: CATEGORY_HOME on the default
+        // display, CATEGORY_SECONDARY_HOME when a new display appears. Redirecting either puts
+        // the launcher on top of an existing window instead of the display that asked for it.
+        if (intent.hasCategory(Intent.CATEGORY_HOME) || intent.hasCategory(CATEGORY_SECONDARY_HOME)) {
+            log(TAG, "Skip: home launch for $targetPackage (${intent.categories})")
             return
         }
 
