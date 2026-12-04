@@ -113,6 +113,10 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
 - Double tap on the expanded title bar closes the window. A tap that changes state (expand a
   collapsed icon, leave Small, restore from mini) resets the double-tap timer so a quick second
   tap cannot close what the first tap just restored.
+- The collapsed icon lives on a screen side (never the middle): it snaps to the nearest side on
+  release, remembers that side plus a vertical offset, and `rotate()` re-places it on the same
+  side instead of running the window placement logic. Its clamp uses `Display.getSize()`, the
+  app area, so it cannot sit under the cutout or the navigation bar.
 - The module is bound to the installed APK version: changing the module while
   windows are open can crash the system. Reboot after install.
 - `compileSdk = 37` needs the platform installed in CI (`sdkmanager

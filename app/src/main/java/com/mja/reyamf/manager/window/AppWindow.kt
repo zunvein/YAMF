@@ -147,12 +147,10 @@ class AppWindow(
     /** Window offset saved on collapse; the icon drags freely, un-collapsing returns here. */
     private var collapsedWindowX = 0
     private var collapsedWindowY = 0
-    /** Last place the user put the collapsed icon (offset from the screen centre). */
+    /** Last place the user put the collapsed icon: a screen side plus a vertical offset. */
     private var hasIconPosition = false
-    private var iconX = 0
+    private var iconOnRight = false
     private var iconY = 0
-    /** The collapsed icon is a 42dp box plus a 2dp border and 2dp padding on each side. */
-    private val collapsedIconPx: Int get() = 46.dpToPx().toInt()
     private var isSuperShown by mutableStateOf(false)
     private var isClosing by mutableStateOf(false)
     private var blurBitmap by mutableStateOf<Bitmap?>(null)
@@ -1097,6 +1095,17 @@ class AppWindow(
         rememberSizeForOrientation()
         orientation = newOrientation
         refreshScreenSize()
+        if (isCollapsed) {
+            // A collapsed icon is not a window: keep it on its side of the new screen instead of
+            // running the window size and landscape placement logic below.
+            placeCollapsedIcon(keepSide = true)
+            Log.d(
+                TAG,
+                "rotate: icon ->$newOrientation x=${params.x} y=${params.y} " +
+                    "screen=${screenW}x$screenH"
+            )
+            return
+        }
         val w = if (newOrientation == 1) {
             if (landscapeWidthDp > 0f) landscapeWidthDp else config.defaultWindowWidthLandscape.toFloat()
         } else {
@@ -1178,25 +1187,37 @@ class AppWindow(
     }
 
     /**
-     * Collapsed icon placement: back where the user last dragged it, or, the first time,
-     * on the same screen edge as the sidebar pill. It never lands in the middle of the screen.
+     * Collapsed icon placement. The icon lives on a screen side (never in the middle) so it
+     * stays reachable and never covers the content: [keepSide] keeps the side it had before a
+     * rotation, otherwise the side comes from where the window was.
      */
-    private fun placeCollapsedIcon() {
-        if (hasIconPosition) {
-            params.x = iconX
-            params.y = iconY
-        } else {
-            val screen = if (screenW > 0) screenW else context.resources.displayMetrics.widthPixels
-            val edge = ((screen - collapsedIconPx) / 2).coerceAtLeast(0)
-            params.x = if (config.sidebarPosition) edge else -edge
-            params.y = params.y.coerceIn(-verticalRange(), verticalRange())
-            rememberIconPosition()
-        }
+    private fun placeCollapsedIcon(keepSide: Boolean = false) {
+        val range = horizontalRange()
+        val right = if (keepSide && hasIconPosition) iconOnRight else params.x > 0
+        params.x = if (right) range else -range
+        val vertical = verticalRange()
+        params.y = (if (keepSide && hasIconPosition) iconY else params.y)
+            .coerceIn(-vertical, vertical)
+        iconOnRight = right
+        iconY = params.y
+        hasIconPosition = true
+        runCatching { windowManager.updateViewLayout(composeView, params) }
+    }
+
+    /** Snaps the collapsed icon to the nearest screen side after a drag. */
+    private fun snapCollapsedIcon() {
+        val range = horizontalRange()
+        val right = params.x > 0
+        params.x = if (right) range else -range
+        params.y = params.y.coerceIn(-verticalRange(), verticalRange())
+        iconOnRight = right
+        iconY = params.y
+        hasIconPosition = true
         runCatching { windowManager.updateViewLayout(composeView, params) }
     }
 
     private fun rememberIconPosition() {
-        iconX = params.x
+        iconOnRight = params.x > 0
         iconY = params.y
         hasIconPosition = true
     }
@@ -1406,6 +1427,9 @@ class AppWindow(
                         pendingCorner = corner
                         snapToCorner(corner)
                         enterSmall()
+                    } else if (isCollapsed) {
+                        // The icon lives on a screen side, never in the middle.
+                        snapCollapsedIcon()
                     } else if (tracker != null && event.source != InputDevice.SOURCE_MOUSE) {
                         tracker.addScreenEvent(event)
                         tracker.computeCurrentVelocity(1000)
