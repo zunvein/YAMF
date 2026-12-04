@@ -90,6 +90,15 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
 - A WRAP_CONTENT overlay is re-fitted by the IME unless it opts out: the edge pill needs
   `fitInsetsTypes = 0` + `SOFT_INPUT_ADJUST_NOTHING`, otherwise it jumps when the keyboard
   opens and the drag no longer matches `params.y`.
+- The Transsion power saver force-stops an app 2-3 minutes after it opens on a virtual display,
+  even though the app is foreground there (`dumpsys activity exit-info <pkg>` shows FORCE STOP
+  with importance 100). The task vanishes and the window is left showing the display's home
+  task, i.e. the launcher. `HookSystem` skips that one `forceStopPackage` call while the
+  package has a window; the log line is `forceStop blocked for <pkg> (open window)`.
+- `countTasksOnDisplay` classifies tasks by activity type, never by the home package name:
+  this phone has two home apps, so `resolveActivity(CATEGORY_HOME)` answers with the resolver
+  and the launcher counted as a live app task, which kept a dead window open as a floating
+  launcher.
 - The module is bound to the installed APK version: changing the module while
   windows are open can crash the system. Reboot after install.
 - `compileSdk = 37` needs the platform installed in CI (`sdkmanager

@@ -154,6 +154,30 @@ object YAMFManager : IYAMFManager.Stub() {
      */
     val displayPackages = ConcurrentHashMap<Int, MutableSet<DisplayApp>>()
 
+    /** Never protected from a force stop: blocking these would break the system or the module. */
+    private val forceStopDenyList = setOf(
+        "android",
+        "com.android.systemui",
+        "com.mja.reyamf"
+    )
+
+    /**
+     * True when [packageName] is showing in a reYAMF window right now.
+     *
+     * The OEM power saver calls `ActivityManagerService.forceStopPackage` from inside
+     * system_server about two to three minutes after an app opens on a virtual display, even
+     * though that app is foreground on its own display (exit info: reason USER REQUESTED,
+     * subreason FORCE STOP, importance 100). The task then disappears and the display falls
+     * back to its home task, i.e. the window shows the launcher. `HookSystem` skips that one
+     * call while a window exists; with no window open this returns false and the call passes
+     * through untouched.
+     */
+    fun shouldProtectFromForceStop(packageName: String): Boolean {
+        if (!isReady) return false
+        if (packageName in forceStopDenyList) return false
+        return displayPackages.values.any { apps -> apps.any { it.packageName == packageName } }
+    }
+
     /** Maps taskId → virtual displayId so onTaskRemoved(int taskId) can clean up dead sessions. */
     private val taskDisplayMap = ConcurrentHashMap<Int, Int>()
 
@@ -301,15 +325,16 @@ object YAMFManager : IYAMFManager.Stub() {
     /** Root tasks on [displayId] other than [excludeTaskId], or null when the query failed. */
     private fun countTasksOnDisplay(displayId: Int, excludeTaskId: Int): Int? {
         // Every virtual display gets a home task from the system. Counting it would keep a dead
-        // window alive forever as a floating launcher, so only real app tasks count.
-        val homePackage = homePackageName()
+        // window alive forever as a floating launcher, so only real app tasks count. The task
+        // type is used instead of the home package name: this phone has two home apps, so
+        // resolveActivity(CATEGORY_HOME) answers with the resolver and the package never
+        // matches, which counted the launcher as a live app task.
         val token = Binder.clearCallingIdentity()
         return try {
             runCatching {
                 Instances.activityTaskManager.getAllRootTaskInfosOnDisplay(displayId)
                     .count { task ->
-                        task.taskId != excludeTaskId &&
-                            (homePackage == null || task.topActivity?.packageName != homePackage)
+                        task.taskId != excludeTaskId && !isSystemTask(taskActivityType(task.taskId))
                     }
             }.onFailure {
                 log(TAG, "countTasksOnDisplay: query failed for display=$displayId", it)
@@ -317,19 +342,6 @@ object YAMFManager : IYAMFManager.Stub() {
         } finally {
             Binder.restoreCallingIdentity(token)
         }
-    }
-
-    @Volatile
-    private var cachedHomePackage: String? = null
-
-    private fun homePackageName(): String? {
-        cachedHomePackage?.let { return it }
-        return runCatching {
-            Instances.packageManager.resolveActivity(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-                PackageManager.MATCH_DEFAULT_ONLY
-            )?.activityInfo?.packageName
-        }.getOrNull()?.also { cachedHomePackage = it }
     }
 
     private fun addWindow(id: Int) {

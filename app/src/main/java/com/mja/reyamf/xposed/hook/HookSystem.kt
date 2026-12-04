@@ -98,6 +98,56 @@ object HookSystem {
         }
 
         installInsetsControlGuard(classLoader)
+        installForceStopGuard(classLoader)
+    }
+
+    private var blockedForceStops = 0
+    private var lastForceStopLog = 0L
+
+    /**
+     * Keeps an app that lives in a window from being force-stopped by the OEM power saver.
+     *
+     * On the Transsion ROM `ActivityManagerService.forceStopPackage` is called from inside
+     * system_server two to three minutes after an app opens on a virtual display, even though
+     * the app is foreground on that display. The task is removed and the window is left
+     * showing the display's home task (the launcher). This hook skips the call only while the
+     * package has a window, never for the system packages listed in YAMFManager, and it never
+     * runs at boot because no window exists then.
+     */
+    private fun installForceStopGuard(classLoader: ClassLoader) {
+        runCatching {
+            loadClass("com.android.server.am.ActivityManagerService", classLoader)
+                .findAllMethods {
+                    name == "forceStopPackage" &&
+                        parameterTypes.size == 2 &&
+                        parameterTypes[0] == String::class.java &&
+                        parameterTypes[1] == Int::class.javaPrimitiveType
+                }
+                .hookBefore { param ->
+                    // A throw here would escape into system_server, so it is caught on purpose.
+                    try {
+                        val packageName = param.args[0] as? String
+                        if (packageName != null && YAMFManager.shouldProtectFromForceStop(packageName)) {
+                            param.result = null
+                            reportBlockedForceStop(packageName)
+                        }
+                    } catch (t: Throwable) {
+                        log(TAG, "forceStop guard failed", t)
+                    }
+                }
+            log(TAG, "forceStopPackage guard installed")
+        }.onFailure {
+            log(TAG, "forceStopPackage guard not installed", it)
+        }
+    }
+
+    private fun reportBlockedForceStop(packageName: String) {
+        blockedForceStops++
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastForceStopLog < 5_000L) return
+        lastForceStopLog = now
+        log(TAG, "forceStop blocked for $packageName (open window), total $blockedForceStops")
+        blockedForceStops = 0
     }
 
     private var droppedControls = 0
