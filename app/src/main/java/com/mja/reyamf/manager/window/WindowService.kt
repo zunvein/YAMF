@@ -89,6 +89,16 @@ class WindowService : LifecycleService() {
         }
 
         override fun onRotationChanged(displayId: Int, rotation: Int) {
+            // This watcher reports the *virtual display's* rotation, and the app inside can flip
+            // it whenever it likes. Feeding that back into the window size made the two chase
+            // each other (resize -> rotate -> resize ...) forever once a window got close to
+            // square. Only the phone's rotation may reshape a window; the default-display
+            // listener above already does that.
+            val phoneRotation = displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+            if (phoneRotation == null || phoneRotation != rotation) {
+                Log.d(TAG, "ignoring display $displayId rotation=$rotation (phone=$phoneRotation)")
+                return
+            }
             lifecycleScope.launch(Dispatchers.Main) {
                 activeWindows[displayId]?.rotate(rotation)
             }
