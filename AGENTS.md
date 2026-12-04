@@ -78,9 +78,11 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   including the IME opening for the sidebar search. `AppWindow.rotate()` must return on a
   repeated rotation *before* it touches Small, or the window jumps back to full size whenever
   the keyboard appears.
-- An overlay positioned off-screen (`x = ±100000`) is only visible because WindowManager
-  clamps it into the display. `FLAG_LAYOUT_NO_LIMITS` removes that clamp, so the edge pill now
-  sets its own x and clamps its own y.
+- A window with `Gravity.NO_GRAVITY` is laid out **centred**, and `params.x/y` are offsets from
+  the middle of the screen (same as `Gravity.CENTER`). The edge pill only looked edge-anchored
+  because it asked for `x = ±100000` and WindowManager clamped that back into the display.
+  `FLAG_LAYOUT_NO_LIMITS` removes the clamp, so the pill now computes its own centred x and
+  clamps its own y range.
 - A WRAP_CONTENT overlay is re-fitted by the IME unless it opts out: the edge pill needs
   `fitInsetsTypes = 0` + `SOFT_INPUT_ADJUST_NOTHING`, otherwise it jumps when the keyboard
   opens and the drag no longer matches `params.y`.

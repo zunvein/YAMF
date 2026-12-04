@@ -103,10 +103,22 @@ class SidebarService : Service() {
         return START_STICKY
     }
 
-    /** Left edge of the pill window: the screen edge the sidebar lives on. */
+    /**
+     * Offset from the screen centre: gravity NO_GRAVITY centres the window at x = 0, so the
+     * edge is (screen - width) / 2 away from the middle. The old ±100000 only looked like an
+     * edge because WindowManager clamped it back into the display; NO_LIMITS removed that.
+     */
     private fun pillX(): Int {
-        val width = resources.displayMetrics.widthPixels
-        return if (config.sidebarPosition) (width - pillWidthPx).coerceAtLeast(0) else 0
+        val screen = resources.displayMetrics.widthPixels
+        val range = ((screen - pillWidthPx) / 2).coerceAtLeast(0)
+        return if (config.sidebarPosition) range else -range
+    }
+
+    /** Same, vertically: how far the pill may travel from the middle of the screen. */
+    private fun pillYRange(): Int {
+        val screen = resources.displayMetrics.heightPixels
+        val pillHeightPx = (config.sidebarPillHeight * resources.displayMetrics.density).toInt()
+        return ((screen - pillHeightPx) / 2).coerceAtLeast(0)
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
@@ -149,7 +161,7 @@ class SidebarService : Service() {
                 config.landscapeY
             }
             else -> 0
-        }
+        }.coerceIn(-pillYRange(), pillYRange())
 
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
@@ -206,7 +218,8 @@ class SidebarService : Service() {
                 Surface.ROTATION_90, Surface.ROTATION_270 -> 1
                 else -> 0
             }
-            val targetY = if (newOrientation == 0) config.portraitY else config.landscapeY
+            val targetY = (if (newOrientation == 0) config.portraitY else config.landscapeY)
+                .coerceIn(-pillYRange(), pillYRange())
             val targetX = pillX()
             if (orientation != newOrientation || params.y != targetY || params.x != targetX) {
                 orientation = newOrientation
@@ -261,10 +274,10 @@ class SidebarService : Service() {
 
     private fun moveSidebar(event: MotionEvent): Boolean {
         swipeX = event.rawX.toInt()
-        // NO_LIMITS removes WindowManager's own clamping, so keep the pill reachable here.
-        val pillHeightPx = (config.sidebarPillHeight * resources.displayMetrics.density).toInt()
-        val maxY = (resources.displayMetrics.heightPixels - pillHeightPx).coerceAtLeast(0)
-        params.y = (initialY + (event.rawY - initialTouchY).toInt()).coerceIn(0, maxY)
+        // y is an offset from the middle of the screen, and NO_LIMITS means WindowManager no
+        // longer pulls the pill back, so the reachable range is enforced here.
+        val range = pillYRange()
+        params.y = (initialY + (event.rawY - initialTouchY).toInt()).coerceIn(-range, range)
 
         if (movable) {
             windowManager.updateViewLayout(composeView, params)
