@@ -75,6 +75,7 @@
     <string name="disabled">Disabled</string>
     <string name="_300">300</string>
     <string name="minimize">Minimize</string>
+    <string name="minimize_background">Minimize to background</string>
     <string name="fullscreen">Fullscreen</string>
     <string name="collapse">Collapse</string>
     <string name="window_menu">Window menu</string>

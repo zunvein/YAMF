@@ -77,6 +77,7 @@ fun AppWindowScreen(
     cornerRadiusDp: Dp,
     onBack: () -> Unit,
     onMinimize: () -> Unit,
+    onMinimizeBackground: () -> Unit,
     onFullscreen: () -> Unit,
     onCollapse: () -> Unit,
     onClose: () -> Unit,
@@ -199,6 +200,7 @@ fun AppWindowScreen(
                                         taskLabel = taskLabel,
                                         onBack = onBack,
                                         onMinimize = onMinimize,
+                                        onMinimizeBackground = onMinimizeBackground,
                                         onFullscreen = onFullscreen,
                                         onCollapse = onCollapse,
                                         onClose = onClose,
@@ -280,6 +282,7 @@ private fun TitleBar(
     taskLabel: String,
     onBack: () -> Unit,
     onMinimize: () -> Unit,
+    onMinimizeBackground: () -> Unit,
     onFullscreen: () -> Unit,
     onCollapse: () -> Unit,
     onClose: () -> Unit,
@@ -358,6 +361,16 @@ private fun TitleBar(
                     onClick = {
                         menuOpen = false
                         onMinimize()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.minimize_background)) },
+                    leadingIcon = {
+                        Icon(painterResource(R.drawable.ic_background), contentDescription = null)
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onMinimizeBackground()
                     }
                 )
                 DropdownMenuItem(

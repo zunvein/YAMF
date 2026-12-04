@@ -114,6 +114,8 @@ class AppWindow(
 
     private var isMini by mutableStateOf(false)
     private var isHidden by mutableStateOf(false)
+    /** True while the app task is parked in the background; restoring resumes it in place. */
+    private var isBackgrounded = false
     private var isCollapsed by mutableStateOf(false)
     /** Window offset saved on collapse; the icon drags freely, un-collapsing returns here. */
     private var collapsedWindowX = 0
@@ -307,6 +309,9 @@ class AppWindow(
                         },
                         onMinimize = {
                             hideWindow()
+                        },
+                        onMinimizeBackground = {
+                            backgroundWindow()
                         },
                         onFullscreen = {
                             YAMFManagerProxy.moveToFullscreen(displayId)
@@ -812,7 +817,8 @@ class AppWindow(
     /**
      * True minimize: the window becomes invisible and untouchable, but the VirtualDisplay,
      * the surface and the app process keep running at full size. Position is untouched, so
-     * restoring puts the window back exactly where it was.
+     * restoring puts the window back exactly where it was. Use [backgroundWindow] when the app
+     * should stop drawing instead.
      */
     fun hideWindow() {
         if (isHidden || isDestroyed || !::composeView.isInitialized) return
@@ -822,8 +828,33 @@ class AppWindow(
         runCatching { windowManager.updateViewLayout(composeView, params) }
     }
 
+    /**
+     * Background minimize: parks the app task behind the display's home task, so the activity
+     * stops drawing while its process and any media service keep running. Restoring brings the
+     * same task back instead of relaunching it.
+     */
+    private fun backgroundWindow() {
+        if (isDestroyed) return
+        isBackgrounded = true
+        YAMFManagerProxy.backgroundTask(displayId)
+        hideWindow()
+    }
+
     fun showWindow() {
         if (!isHidden || isDestroyed || !::composeView.isInitialized) return
+        if (isBackgrounded) {
+            isBackgrounded = false
+            YAMFManagerProxy.restoreTask(displayId)
+            // The activity needs a moment to reach the front and draw. Revealing immediately
+            // would flash the display's home task, which is on top while the app is parked.
+            composeView.postDelayed({ revealWindow() }, 150)
+            return
+        }
+        revealWindow()
+    }
+
+    private fun revealWindow() {
+        if (!isHidden || isDestroyed) return
         isHidden = false
         // A window hidden in landscape can land half off the portrait screen.
         clampToScreen()

@@ -87,6 +87,12 @@ class VirtualDisplaySession(
     var width: Int = 0
     var height: Int = 0
     var dpi: Int = 0
+    /**
+     * Task id parked in the background, or -1. Kept so restoring brings the same activity back
+     * instead of relaunching the app.
+     */
+    @Volatile
+    var backgroundedTaskId: Int = -1
 
     fun release() {
         runCatching { Instances.iWindowManager.removeRotationWatcher(rotationWatcher) }
@@ -472,6 +478,12 @@ object YAMFManager : IYAMFManager.Stub() {
     }
 
     fun notifyTaskUpdated(displayId: Int, taskInfo: ActivityManager.RunningTaskInfo) {
+        // A parked window has the display's home task in front; do not retitle the window with
+        // it. restoreTask clears the flag before moving the app back to the front.
+        if ((sessions[displayId]?.backgroundedTaskId ?: -1) >= 0) {
+            log(TAG, "notifyTaskUpdated display=$displayId ignored (parked)")
+            return
+        }
         RunMainThreadQueue.add {
             runCatching {
                 var backgroundColor = 0
@@ -933,6 +945,122 @@ object YAMFManager : IYAMFManager.Stub() {
                     moveTaskToMainDisplay(task.taskId)
                 }
             }
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
+    }
+
+    /**
+     * Parks the app task on [displayId] at the back of its display. The activity stops drawing
+     * while its process and any media service keep running: the real background minimize, as
+     * opposed to hiding the overlay, which leaves the app rendering. The task id is remembered
+     * so [restoreTask] can resume the same activity instead of relaunching it.
+     */
+    override fun backgroundTask(displayId: Int) {
+        runMain {
+            val session = sessions[displayId] ?: return@runMain
+            if (session.backgroundedTaskId >= 0) {
+                log(TAG, "backgroundTask display=$displayId already parked task=${session.backgroundedTaskId}")
+                return@runMain
+            }
+            var parked = false
+            val token = Binder.clearCallingIdentity()
+            try {
+                val taskInfo = getTopRootTask(displayId)
+                if (taskInfo == null) {
+                    log(TAG, "backgroundTask display=$displayId no visible task")
+                    return@runMain
+                }
+                val task = windowTask(taskInfo.taskId)
+                if (task == null) {
+                    log(TAG, "backgroundTask display=$displayId task=${taskInfo.taskId} not found")
+                    return@runMain
+                }
+                // Park before the move: the home task reaches the front as a result of it and
+                // notifyTaskUpdated must ignore that event instead of retitling the window.
+                session.backgroundedTaskId = taskInfo.taskId
+                val moved = runCatching {
+                    callMethod(task, "moveToBack", "yamf-background", null)
+                }.onFailure {
+                    log(TAG, "backgroundTask display=$displayId moveToBack failed", it)
+                }.isSuccess
+                if (!moved) session.backgroundedTaskId = -1
+                parked = moved
+                log(
+                    TAG,
+                    "backgroundTask display=$displayId task=${taskInfo.taskId} " +
+                        "top=${taskInfo.topActivity?.packageName} moveToBack=$moved"
+                )
+            } finally {
+                Binder.restoreCallingIdentity(token)
+            }
+            if (parked) {
+                delay(600)
+                dumpDisplayTasks(displayId, "after background")
+            }
+        }
+    }
+
+    /** Brings the parked task back to the front so its activity resumes where it left off. */
+    override fun restoreTask(displayId: Int) {
+        runMain {
+            val session = sessions[displayId] ?: return@runMain
+            val taskId = session.backgroundedTaskId
+            if (taskId < 0) return@runMain
+            // Clear before the move so the app's own task-moved-to-front event updates the
+            // window title/icon again.
+            session.backgroundedTaskId = -1
+            val token = Binder.clearCallingIdentity()
+            try {
+                val task = windowTask(taskId)
+                var moved = false
+                if (task != null) {
+                    moved = runCatching {
+                        callMethod(task, "moveToFront", "yamf-restore", null)
+                    }.onFailure {
+                        log(TAG, "restoreTask display=$displayId moveToFront failed", it)
+                    }.isSuccess
+                }
+                if (!moved) {
+                    // Fallback: re-adding the task to its own display puts it back on top.
+                    moved = runCatching {
+                        Instances.activityTaskManager.moveRootTaskToDisplay(taskId, displayId)
+                        true
+                    }.onFailure {
+                        log(TAG, "restoreTask display=$displayId fallback failed", it)
+                    }.getOrDefault(false)
+                }
+                log(TAG, "restoreTask display=$displayId task=$taskId moved=$moved")
+            } finally {
+                Binder.restoreCallingIdentity(token)
+            }
+            delay(400)
+            dumpDisplayTasks(displayId, "after restore")
+        }
+    }
+
+    /** The system's Task object for [taskId], or null when it is gone. */
+    private fun windowTask(taskId: Int): Any? = runCatching {
+        val windowManagerService = getObjectField(activityManagerService, "mWindowManager")
+        val root = getObjectField(windowManagerService, "mRoot")
+        callMethod(root, "anyTaskForId", taskId)
+    }.onFailure {
+        log(TAG, "windowTask: lookup failed for task=$taskId", it)
+    }.getOrNull()
+
+    /** Logs every root task on [displayId] so background/restore effects are verifiable. */
+    private fun dumpDisplayTasks(displayId: Int, reason: String) {
+        val token = Binder.clearCallingIdentity()
+        try {
+            Instances.activityTaskManager.getAllRootTaskInfosOnDisplay(displayId).forEach { task ->
+                log(
+                    TAG,
+                    "tasks $reason display=$displayId task=${task.taskId} " +
+                        "visible=${task.visible} top=${task.topActivity?.packageName}"
+                )
+            }
+        } catch (t: Throwable) {
+            log(TAG, "tasks $reason display=$displayId dump failed", t)
         } finally {
             Binder.restoreCallingIdentity(token)
         }

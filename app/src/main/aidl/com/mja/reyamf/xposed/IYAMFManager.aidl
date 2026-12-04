@@ -57,5 +57,14 @@ interface IYAMFManager {
 
     void destroyWindow(int displayId);
 
+    /**
+     * Parks the app task on this display in the background: the activity stops drawing while
+     * its process and any media service keep running. The task is remembered for restoreTask.
+     */
+    void backgroundTask(int displayId);
+
+    /** Brings a parked task back to the front so the same activity resumes in place. */
+    void restoreTask(int displayId);
+
     void windowMovedToTop(int displayId);
 }

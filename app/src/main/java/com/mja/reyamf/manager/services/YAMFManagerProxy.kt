@@ -163,6 +163,14 @@ object YAMFManagerProxy : IYAMFManager, DeathRecipient {
             .onFailure { Log.e(TAG, "destroyWindow failed for display=$displayId", it) }
     }
 
+    override fun backgroundTask(displayId: Int) {
+        service?.backgroundTask(displayId)
+    }
+
+    override fun restoreTask(displayId: Int) {
+        service?.restoreTask(displayId)
+    }
+
     override fun windowMovedToTop(displayId: Int) {
         service?.windowMovedToTop(displayId)
     }
