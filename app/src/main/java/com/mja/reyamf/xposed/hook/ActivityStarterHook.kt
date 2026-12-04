@@ -248,6 +248,18 @@ object ActivityStarterHook {
             return
         }
 
+        // An app that launches its own activity is doing in-app navigation. Instagram reloads
+        // InstagramMainActivity with NEW_TASK|CLEAR_TASK after a story interaction; aborting
+        // that kills the caller task and the story state (the stickers stop reacting). The app
+        // already has a task on this display, so the framework keeps the launch there.
+        if (callingPackage == targetPackage) {
+            log(
+                TAG,
+                "Skip: $targetPackage launches its own activity ($sourceTag), keeping in-app navigation"
+            )
+            return
+        }
+
         // In-app navigation inside a window (story tag -> profile, post -> comments) must run
         // untouched: aborting it drops the caller task, the startActivityForResult result and
         // the caller's ActivityOptions, which reads as "the tap does nothing". The framework
