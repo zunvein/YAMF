@@ -32,6 +32,7 @@ import com.mja.reyamf.manager.services.YAMFManagerProxy
 import com.mja.reyamf.manager.ui.sidebar.SidebarMenuScreen
 import com.mja.reyamf.manager.ui.theme.ReyamfTheme
 import com.mja.reyamf.manager.utils.OverlayLifecycleOwner
+import com.mja.reyamf.manager.window.WindowGeometry
 import com.mja.reyamf.xposed.IAppListCallback
 import com.mja.reyamf.xposed.IWindowStateCallback
 import com.mja.reyamf.xposed.utils.componentName
@@ -189,10 +190,21 @@ class SidebarMenuService : LifecycleService() {
             // pill, which would push a bottom-anchored panel off the bottom edge. The side
             // (left/right) still follows the pill.
             val panelHeight = (config.sidebarHeight * density).toInt()
-            ((screenHeight - panelHeight) / 2).coerceAtLeast(0)
+            WindowGeometry.dockOffsetY(
+                screenH = screenHeight,
+                panelH = panelHeight,
+                anchorPx = (screenHeight - panelHeight) / 2,
+                shiftPx = (config.sidebarDockOffset * density).toInt()
+            )
         } else {
-            (screenHeight / 2 + config.portraitY) -
-                    (config.sidebarPillHeight * density).toInt()
+            val panelHeight = (config.sidebarHeight * density).toInt()
+            WindowGeometry.dockOffsetY(
+                screenH = screenHeight,
+                panelH = panelHeight,
+                anchorPx = (screenHeight / 2 + config.portraitY) -
+                        (config.sidebarPillHeight * density).toInt(),
+                shiftPx = (config.sidebarDockOffset * density).toInt()
+            )
         }
     }
 

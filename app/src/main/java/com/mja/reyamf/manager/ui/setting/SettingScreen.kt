@@ -196,6 +196,12 @@ fun SettingScreen(
                 }
 
                 SettingSwitchRow(
+                    title = stringResource(R.string.hide_title_label),
+                    checked = config.hideTitleLabel,
+                    onCheckedChange = viewModel::setHideTitleLabel
+                )
+
+                SettingSwitchRow(
                     title = stringResource(R.string.colored_controller),
                     checked = config.coloredController,
                     onCheckedChange = viewModel::setColoredController

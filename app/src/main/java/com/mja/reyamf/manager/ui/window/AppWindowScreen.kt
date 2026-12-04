@@ -5,6 +5,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -76,6 +77,10 @@ fun AppWindowScreen(
     windowWidthDp: Dp,
     windowHeightDp: Dp,
     cornerRadiusDp: Dp,
+    showTitleLabel: Boolean,
+    isSnapArmed: Boolean,
+    isPinned: Boolean,
+    onTogglePin: () -> Unit,
     onBack: () -> Unit,
     onMinimize: () -> Unit,
     onMinimizeBackground: () -> Unit,
@@ -124,6 +129,10 @@ fun AppWindowScreen(
         label = "windowHeight"
     )
 
+    // A pinned or snap-armed window marks itself, so the state is readable at a glance.
+    val frameColor = if (isPinned || isSnapArmed) MaterialTheme.colorScheme.primary
+    else colorResource(R.color.transparentOutline)
+
     Box(
         modifier = Modifier
             .wrapContentSize()
@@ -144,7 +153,7 @@ fun AppWindowScreen(
                     modifier = Modifier
                         .border(
                             width = 2.dp,
-                            color = colorResource(R.color.transparentOutline),
+                            color = frameColor,
                             shape = RoundedCornerShape(cornerRadiusDp + 2.dp)
                         )
                         .padding(2.dp)
@@ -179,7 +188,7 @@ fun AppWindowScreen(
                         modifier = Modifier
                             .border(
                                 width = 2.dp,
-                                color = colorResource(R.color.transparentOutline),
+                                color = frameColor,
                                 shape = RoundedCornerShape(cornerRadiusDp + 2.dp)
                             )
                             .padding(2.dp)
@@ -200,11 +209,15 @@ fun AppWindowScreen(
                                         width = currentWidth,
                                         taskIcon = taskIcon,
                                         taskLabel = taskLabel,
+                                        showTitleLabel = showTitleLabel,
+                                        isSnapArmed = isSnapArmed,
                                         onBack = onBack,
                                         onMinimize = onMinimize,
                                         onMinimizeBackground = onMinimizeBackground,
                                         onToggleSmall = onToggleSmall,
                                         isSmall = isSmall,
+                                        onTogglePin = onTogglePin,
+                                        isPinned = isPinned,
                                         onFullscreen = onFullscreen,
                                         onCollapse = onCollapse,
                                         onClose = onClose,
@@ -284,11 +297,15 @@ private fun TitleBar(
     width: Dp,
     taskIcon: Bitmap?,
     taskLabel: String,
+    showTitleLabel: Boolean,
+    isSnapArmed: Boolean,
     onBack: () -> Unit,
     onMinimize: () -> Unit,
     onMinimizeBackground: () -> Unit,
     onToggleSmall: () -> Unit,
     isSmall: Boolean,
+    onTogglePin: () -> Unit,
+    isPinned: Boolean,
     onFullscreen: () -> Unit,
     onCollapse: () -> Unit,
     onClose: () -> Unit,
@@ -300,7 +317,10 @@ private fun TitleBar(
         modifier = Modifier
             .width(width)
             .height(TITLE_BAR_HEIGHT)
-            .background(MaterialTheme.colorScheme.surface),
+            .background(
+                if (isSnapArmed) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                else MaterialTheme.colorScheme.surface
+            ),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onBack, modifier = Modifier.size(TITLE_BAR_HEIGHT)) {
@@ -317,33 +337,53 @@ private fun TitleBar(
                 .weight(1f)
                 .fillMaxHeight()
                 .pointerInteropFilter { event -> onBarTouch(event) },
+            horizontalArrangement =
+                if (showTitleLabel && !isSnapArmed) Arrangement.Start else Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (taskIcon != null) {
-                Image(
-                    bitmap = remember(taskIcon) { taskIcon.asImageBitmap() },
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                )
-            } else {
+            if (isSnapArmed) {
+                // Release preview: the finger is over a screen corner, so this becomes Small.
                 Icon(
-                    painter = painterResource(R.drawable.work_icon),
+                    painter = painterResource(R.drawable.ic_picture_in_picture_alt_24),
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = MaterialTheme.colorScheme.primary
                 )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.small_window),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else {
+                if (taskIcon != null) {
+                    Image(
+                        bitmap = remember(taskIcon) { taskIcon.asImageBitmap() },
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(R.drawable.work_icon),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (showTitleLabel) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = taskLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = taskLabel,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
 
         Box {
@@ -392,6 +432,21 @@ private fun TitleBar(
                     onClick = {
                         menuOpen = false
                         onToggleSmall()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.pin_on_top)) },
+                    leadingIcon = {
+                        Icon(painterResource(R.drawable.ic_pin), contentDescription = null)
+                    },
+                    trailingIcon = {
+                        if (isPinned) {
+                            Icon(painterResource(R.drawable.ic_round_check_circle_24), contentDescription = null)
+                        }
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onTogglePin()
                     }
                 )
                 DropdownMenuItem(

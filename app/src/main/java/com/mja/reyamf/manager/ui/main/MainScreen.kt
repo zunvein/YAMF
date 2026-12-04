@@ -35,6 +35,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -440,6 +441,72 @@ private fun SidebarCard(
                                 viewModel.setSidebarPillHeight(pillHeight.toInt())
                             },
                             valueRange = 40f..160f
+                        )
+                    }
+
+                    var pillThickness by remember(config.sidebarPillThickness) {
+                        mutableFloatStateOf(
+                            config.sidebarPillThickness.takeIf { it in 1f..10f } ?: 3.5f
+                        )
+                    }
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(stringResource(R.string.sidebar_pill_thickness))
+                            Text("${pillThickness} dp")
+                        }
+                        Slider(
+                            value = pillThickness,
+                            onValueChange = { pillThickness = (it * 2f).toInt() / 2f },
+                            onValueChangeFinished = {
+                                viewModel.setSidebarPillThickness(pillThickness)
+                            },
+                            valueRange = 1f..8f,
+                            steps = 13
+                        )
+                    }
+
+                    var pillMargin by remember(config.sidebarPillMargin) {
+                        mutableIntStateOf(config.sidebarPillMargin.takeIf { it >= 0 } ?: 5)
+                    }
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(stringResource(R.string.sidebar_pill_margin))
+                            Text(if (pillMargin == 0) "flush" else "$pillMargin dp")
+                        }
+                        Slider(
+                            value = pillMargin.toFloat(),
+                            onValueChange = { pillMargin = it.toInt() },
+                            onValueChangeFinished = {
+                                viewModel.setSidebarPillMargin(pillMargin)
+                            },
+                            valueRange = 0f..16f
+                        )
+                    }
+
+                    var dockOffset by remember(config.sidebarDockOffset) {
+                        mutableIntStateOf(config.sidebarDockOffset)
+                    }
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(stringResource(R.string.sidebar_dock_offset))
+                            Text("$dockOffset dp")
+                        }
+                        Slider(
+                            value = dockOffset.toFloat(),
+                            onValueChange = { dockOffset = (it / 25f).toInt() * 25 },
+                            onValueChangeFinished = {
+                                viewModel.setSidebarDockOffset(dockOffset)
+                            },
+                            valueRange = -200f..200f
                         )
                     }
                 }

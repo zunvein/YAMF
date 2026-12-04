@@ -59,6 +59,7 @@ import com.mja.reyamf.manager.ui.window.AppWindowScreen
 import com.mja.reyamf.manager.utils.OverlayLifecycleOwner
 import com.mja.reyamf.manager.utils.TipUtil
 import com.mja.reyamf.xposed.utils.dpToPx
+import com.mja.reyamf.xposed.utils.vibratePhone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -103,7 +104,8 @@ class AppWindow(
         const val WINDOW_STATE_MINIMIZED = 1
         const val WINDOW_STATE_BACKGROUND = 2
         private const val MIN_DPI = 96
-        private const val CORNER_SNAP_MARGIN_DP = 48
+        /** Square at each screen corner (dp) where a dropped window turns Small. */
+        private const val CORNER_ZONE_DP = 72f
         /** Height of the window's title bar, matching TITLE_BAR_HEIGHT in AppWindowScreen. */
         private const val TITLE_BAR_HEIGHT_DP = 34f
     }
@@ -134,6 +136,14 @@ class AppWindow(
     private var smallBaseDpi = 0
     private var smallBaseWidthPx = 0
     private var isCollapsed by mutableStateOf(false)
+    /** True while a title-bar drag hovers a screen corner and releasing would turn Small. */
+    private var snapArmed by mutableStateOf(false)
+    /** Corner the current drag points at, [WindowGeometry.CORNER_NONE] when it points nowhere. */
+    private var snapCorner = WindowGeometry.CORNER_NONE
+    /** Corner to return to once the Small shrink animation has finished. */
+    private var pendingCorner = WindowGeometry.CORNER_NONE
+    /** Pinned windows stay above the other windows until they are unpinned. */
+    var isPinned by mutableStateOf(false)
     /** Window offset saved on collapse; the icon drags freely, un-collapsing returns here. */
     private var collapsedWindowX = 0
     private var collapsedWindowY = 0
@@ -328,6 +338,12 @@ class AppWindow(
                         windowWidthDp = previewWidthDp,
                         windowHeightDp = previewHeightDp,
                         cornerRadiusDp = config.windowRoundedCorner.dp,
+                        showTitleLabel = !config.hideTitleLabel,
+                        isSnapArmed = snapArmed,
+                        isPinned = isPinned,
+                        onTogglePin = {
+                            togglePin()
+                        },
                         onBack = {
                             YAMFManagerProxy.injectKeyEvent(displayId, KeyEvent.KEYCODE_BACK)
                         },
@@ -394,6 +410,8 @@ class AppWindow(
 
         params.width = computeTargetWindowWidthPx()
         windowManager.addView(composeView, params)
+        // A pinned window that already exists must stay above this new one.
+        WindowService.raisePinnedWindows(displayId)
         SidebarService.bringToFront()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -783,6 +801,7 @@ class AppWindow(
      */
     private fun toggleSmall() {
         if (isDestroyed) return
+        pendingCorner = WindowGeometry.CORNER_NONE
         if (smallMode) exitSmall() else enterSmall()
     }
 
@@ -812,6 +831,8 @@ class AppWindow(
             isAnimatingSize = false
             if (!isDestroyed && smallMode) {
                 clampToScreen()
+                // Shrinking happens around the window centre; a corner drop must stay flush.
+                if (pendingCorner != WindowGeometry.CORNER_NONE) snapToCorner(pendingCorner)
                 runCatching { windowManager.updateViewLayout(composeView, params) }
                 applyVirtualDisplaySize()
             }
@@ -845,22 +866,69 @@ class AppWindow(
         backgroundWindow()
     }
 
-    /** True when the window was dropped close enough to a screen corner. */
-    private fun droppedOnCorner(): Boolean {
-        val margin = CORNER_SNAP_MARGIN_DP.dpToPx()
-        val maxX = horizontalRange().toFloat()
-        val maxY = verticalRange().toFloat()
-        return kotlin.math.abs(params.x).toFloat() >= maxX - margin &&
-            kotlin.math.abs(params.y).toFloat() >= maxY - margin
+    /** Screen-space size of the phone in px; the corner-zone test needs the real screen. */
+    @Suppress("DEPRECATION")
+    private fun screenSize(): Point {
+        val size = Point()
+        (context.getSystemService(DISPLAY_SERVICE) as? DisplayManager)
+            ?.getDisplay(Display.DEFAULT_DISPLAY)?.getSize(size)
+        if (size.x <= 0 || size.y <= 0) {
+            size.x = context.resources.displayMetrics.widthPixels
+            size.y = context.resources.displayMetrics.heightPixels
+        }
+        return size
     }
 
-    /** Puts the window flush in the corner it was dropped on. */
-    private fun snapToCorner() {
+    /**
+     * Arms the corner snap while the finger sits in a screen corner. Only the expanded window
+     * may shrink: a collapsed icon or a mini window dragged into a corner stays what it is.
+     */
+    private fun updateSnapArm(event: MotionEvent) {
+        val corner = if (isCollapsed || isMini || smallMode || isDestroyed) {
+            WindowGeometry.CORNER_NONE
+        } else {
+            WindowGeometry.cornerTarget(
+                event.rawX, event.rawY, dragScreen.x, dragScreen.y, (CORNER_ZONE_DP.dpToPx()).toInt()
+            )
+        }
+        if (corner != WindowGeometry.CORNER_NONE && !snapArmed) vibratePhone(context)
+        snapArmed = corner != WindowGeometry.CORNER_NONE
+        snapCorner = corner
+    }
+
+    private fun clearSnapArm() {
+        snapArmed = false
+        snapCorner = WindowGeometry.CORNER_NONE
+    }
+
+    /** Puts the window flush in [corner] and remembers it for after the Small shrink. */
+    private fun snapToCorner(corner: Int) {
         val maxX = horizontalRange()
         val maxY = verticalRange()
-        params.x = if (params.x < 0) -maxX else maxX
-        params.y = if (params.y < 0) -maxY else maxY
+        params.x = WindowGeometry.cornerOffsetX(corner, maxX)
+        params.y = WindowGeometry.cornerOffsetY(corner, maxY)
         runCatching { windowManager.updateViewLayout(composeView, params) }
+        if (isCollapsed) rememberIconPosition()
+    }
+
+    /**
+     * Pin on top. Every window is its own overlay, so "in front" means "added last". A pinned
+     * window re-adds itself above the others and is re-raised whenever another one comes up.
+     */
+    private fun togglePin() {
+        if (isDestroyed) return
+        isPinned = !isPinned
+        if (isPinned) {
+            bringViewsToFront()
+            TipUtil.showToast("Pinned on top")
+        }
+        Log.d(TAG, "togglePin: displayId=$displayId pinned=$isPinned")
+    }
+
+    /** Called by WindowService when another window came to the front. */
+    fun raiseOverlay() {
+        if (isDestroyed) return
+        bringViewsToFront()
     }
 
     fun resetWindow() {
@@ -910,6 +978,8 @@ class AppWindow(
         isTop = true
         scheduleBringViewsToFront()
         YAMFManagerProxy.windowMovedToTop(displayId)
+        // Pinned windows stay above everything that is not pinned.
+        WindowService.raisePinnedWindows(displayId)
     }
 
     private fun moveToTopIfNeed(event: MotionEvent) {
@@ -1254,6 +1324,8 @@ class AppWindow(
     private var downRawX = 0f
     private var downRawY = 0f
     private var isDraggingBar = false
+    /** Screen size sampled once per drag; the corner test must not query the display per move. */
+    private val dragScreen = Point()
     /** True when this gesture started on the three-dot button, not the rest of the bar. */
     private var menuGesture = false
     private var xAnimation: FlingAnimation? = null
@@ -1271,6 +1343,9 @@ class AppWindow(
                 downRawX = event.rawX
                 downRawY = event.rawY
                 isDraggingBar = false
+                clearSnapArm()
+                val screen = screenSize()
+                dragScreen.set(screen.x, screen.y)
                 velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain()?.apply {
                     addScreenEvent(event)
@@ -1287,6 +1362,7 @@ class AppWindow(
                     params.y = (dragStartY + dy).toInt().coerceIn(-verticalRange(), verticalRange())
                     runCatching { windowManager.updateViewLayout(composeView, params) }
                     if (isCollapsed) rememberIconPosition()
+                    updateSnapArm(event)
                 }
                 velocityTracker?.addScreenEvent(event)
             }
@@ -1295,8 +1371,13 @@ class AppWindow(
                 velocityTracker = null
                 if (isDraggingBar) {
                     isDraggingBar = false
-                    if (!smallMode && droppedOnCorner()) {
-                        snapToCorner()
+                    val corner = snapCorner
+                    clearSnapArm()
+                    if (corner != WindowGeometry.CORNER_NONE) {
+                        // Only the expanded window shrinks: a collapsed icon or a mini window
+                        // dropped in a corner keeps its size and just stays there.
+                        pendingCorner = corner
+                        snapToCorner(corner)
                         enterSmall()
                     } else if (tracker != null && event.source != InputDevice.SOURCE_MOUSE) {
                         tracker.addScreenEvent(event)
@@ -1329,6 +1410,7 @@ class AppWindow(
             }
             MotionEvent.ACTION_CANCEL -> {
                 isDraggingBar = false
+                clearSnapArm()
                 velocityTracker?.recycle()
                 velocityTracker = null
             }

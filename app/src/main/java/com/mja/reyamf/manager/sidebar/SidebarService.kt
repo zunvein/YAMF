@@ -36,6 +36,7 @@ import com.mja.reyamf.R
 import com.mja.reyamf.common.gson
 import com.mja.reyamf.common.runMain
 import com.mja.reyamf.manager.services.YAMFManagerProxy
+import com.mja.reyamf.manager.window.WindowGeometry
 import com.mja.reyamf.manager.sidebar.SidebarMenuService.Companion.SERVICE_NOTIFICATION_ID
 import com.mja.reyamf.manager.sidebar.SidebarMenuService.Companion.SERVICE_NOTIF_CHANNEL_ID
 import com.mja.reyamf.manager.utils.OverlayLifecycleOwner
@@ -78,6 +79,8 @@ class SidebarService : Service() {
     private var swipeX = 0
 
     private var orientation = 0
+    /** Width of the pill window in px; its x depends on this and on the phone's width. */
+    private var pillWidthPx = 0
 
     override fun onBind(intent: Intent): IBinder? {
         return null
@@ -100,21 +103,37 @@ class SidebarService : Service() {
         return START_STICKY
     }
 
+    /** Left edge of the pill window: the screen edge the sidebar lives on. */
+    private fun pillX(): Int {
+        val width = resources.displayMetrics.widthPixels
+        return if (config.sidebarPosition) (width - pillWidthPx).coerceAtLeast(0) else 0
+    }
+
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun initSidebar() {
         val themedContext = ContextThemeWrapper(this, R.style.Theme_Reyamf)
         config = gson.fromJson(YAMFManagerProxy.configJson, YAMFConfig::class.java)
+        pillWidthPx = (config.sidebarPillWidth * resources.displayMetrics.density)
+            .toInt().coerceAtLeast(1)
 
         params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            pillWidthPx,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            // NO_LIMITS + no fit insets: the IME opening must never re-fit this window and
+            // shift the pill, and SOFT_INPUT_ADJUST_NOTHING keeps it out of the resize path.
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            fitInsetsTypes = 0
             gravity = Gravity.NO_GRAVITY
-            x = if (config.sidebarPosition) 100000 else -100000
+            // With NO_LIMITS the old off-screen x is no longer clamped into the display, so
+            // the pill is placed at the edge it belongs to instead of relying on that.
+            x = pillX()
         }
 
         val displayManager = getSystemService(DISPLAY_SERVICE) as DisplayManager
@@ -139,6 +158,13 @@ class SidebarService : Service() {
         val pillColor = android.graphics.Color.argb(pillAlpha, 0xAA, 0xAA, 0xAA)
 
         val isRight = config.sidebarPosition
+        // Old configs deserialize the new fields as 0; 0 thickness is not a valid bar, and
+        // -1 is the "unset" marker for the gap, so both fall back to the shipped look.
+        val pillBar = WindowGeometry.pillBar(
+            pillWidthDp = config.sidebarPillWidth,
+            thicknessDp = config.sidebarPillThickness.takeIf { it in 1f..10f } ?: 3.5f,
+            marginDp = config.sidebarPillMargin.takeIf { it >= 0 } ?: 5
+        )
         val owner = OverlayLifecycleOwner()
         lifecycleOwner = owner
         composeView = ComposeView(themedContext).apply {
@@ -155,10 +181,10 @@ class SidebarService : Service() {
                     Box(
                         modifier = Modifier
                             .padding(
-                                start = if (!isRight) 5.dp else 0.dp,
-                                end = if (isRight) 5.dp else 0.dp
+                                start = if (!isRight) pillBar.marginDp.dp else 0.dp,
+                                end = if (isRight) pillBar.marginDp.dp else 0.dp
                             )
-                            .size(width = 3.5.dp, height = config.sidebarPillHeight.dp)
+                            .size(width = pillBar.thicknessDp.dp, height = config.sidebarPillHeight.dp)
                             .clip(RoundedCornerShape(20.dp))
                             .background(Color(pillColor))
                     )
@@ -181,9 +207,11 @@ class SidebarService : Service() {
                 else -> 0
             }
             val targetY = if (newOrientation == 0) config.portraitY else config.landscapeY
-            if (orientation != newOrientation || params.y != targetY) {
+            val targetX = pillX()
+            if (orientation != newOrientation || params.y != targetY || params.x != targetX) {
                 orientation = newOrientation
                 params.y = targetY
+                params.x = targetX
                 runCatching { windowManager.updateViewLayout(composeView, params) }
             }
         }
@@ -233,7 +261,10 @@ class SidebarService : Service() {
 
     private fun moveSidebar(event: MotionEvent): Boolean {
         swipeX = event.rawX.toInt()
-        params.y = initialY + (event.rawY - initialTouchY).toInt()
+        // NO_LIMITS removes WindowManager's own clamping, so keep the pill reachable here.
+        val pillHeightPx = (config.sidebarPillHeight * resources.displayMetrics.density).toInt()
+        val maxY = (resources.displayMetrics.heightPixels - pillHeightPx).coerceAtLeast(0)
+        params.y = (initialY + (event.rawY - initialTouchY).toInt()).coerceIn(0, maxY)
 
         if (movable) {
             windowManager.updateViewLayout(composeView, params)

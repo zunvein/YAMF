@@ -104,6 +104,21 @@ class MainViewModel @Inject constructor(
         restartSidebar(delayMillis = 500)
     }
 
+    fun setSidebarPillThickness(thickness: Float) {
+        settingUseCase.updateConfig { it.copy(sidebarPillThickness = thickness) }
+        restartSidebar(delayMillis = 500)
+    }
+
+    fun setSidebarPillMargin(margin: Int) {
+        settingUseCase.updateConfig { it.copy(sidebarPillMargin = margin) }
+        restartSidebar(delayMillis = 500)
+    }
+
+    fun setSidebarDockOffset(offset: Int) {
+        settingUseCase.updateConfig { it.copy(sidebarDockOffset = offset) }
+        restartSidebar(delayMillis = 500)
+    }
+
     fun launchSidebar() = startSidebarService()
 
     private fun restartSidebar(delayMillis: Long) {

@@ -36,6 +36,8 @@ data class Config(
     var smallWindowWidthScale: Float = 0f,
     /** Small toggle: height factor, 0 when unset (falls back to [smallWindowScale]). */
     var smallWindowHeightScale: Float = 0f,
+    /** Hide the app label in the title bar; only the icon shows, centred. */
+    var hideTitleLabel: Boolean = false,
     /** Landscape window placement: 0=center, 1=left, 2=right, 3=follow sidebar. */
     var landscapeWindowPlacement: Int = 3,
     /** Minimum distance from the landscape screen edge, in dp. */
@@ -56,6 +58,12 @@ data class Config(
     var sidebarPillWidth: Int = 25,
     /** Height of the edge pill that opens the sidebar, in dp. */
     var sidebarPillHeight: Int = 75,
+    /** Edge pill bar thickness in dp; 0 when unset (falls back to 3.5). */
+    var sidebarPillThickness: Float = 0f,
+    /** Gap between the edge pill and the screen edge in dp; -1 when unset (falls back to 5). */
+    var sidebarPillMargin: Int = -1,
+    /** Vertical shift of the dock panel from its default anchor, in dp. */
+    var sidebarDockOffset: Int = 0,
     var windowRoundedCorner: Int = 20,
     var sidebarPosition: Boolean = false,
     /*

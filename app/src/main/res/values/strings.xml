@@ -63,6 +63,9 @@
     <string name="sidebar_height">Sidebar height</string>
     <string name="sidebar_pill_width">Edge pill width</string>
     <string name="sidebar_pill_height">Edge pill height</string>
+    <string name="sidebar_pill_thickness">Edge pill thickness</string>
+    <string name="sidebar_pill_margin">Edge pill margin</string>
+    <string name="sidebar_dock_offset">Dock vertical offset</string>
     <string name="add_to_sidebar">Add app</string>
     <string name="_80">80</string>
     <string name="window_rounded_corner">Window Rounded Corner</string>
@@ -82,6 +85,8 @@
     <string name="fullscreen">Fullscreen</string>
     <string name="collapse">Collapse</string>
     <string name="window_menu">Window menu</string>
+    <string name="pin_on_top">Pin on top</string>
+    <string name="hide_title_label">Hide app title</string>
     <string name="close">Close</string>
     <string name="redirect_intent_to_freeform">Redirect App Intents to Freeform</string>
 </resources>

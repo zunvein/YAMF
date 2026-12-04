@@ -20,6 +20,24 @@ class WindowService : LifecycleService() {
 
     companion object {
         const val TAG = "reYAMF_WindowService"
+
+        @Volatile
+        private var instance: WindowService? = null
+
+        /**
+         * Puts every pinned window back on top. A window is its own overlay and only changes
+         * its z-order by being re-added, so a pinned window has to be re-raised every time
+         * another window comes to the front.
+         */
+        fun raisePinnedWindows(exceptDisplayId: Int) {
+            val service = instance ?: return
+            val pinned = service.activeWindows.values
+                .filter { it.displayId != exceptDisplayId && it.isPinned }
+            if (pinned.isEmpty()) return
+            Handler(Looper.getMainLooper()).post {
+                pinned.forEach { it.raiseOverlay() }
+            }
+        }
     }
 
     private val activeWindows = mutableMapOf<Int, AppWindow>()
@@ -142,6 +160,7 @@ class WindowService : LifecycleService() {
     override fun onCreate() {
         super.onCreate()
         isServiceDestroyed = false
+        instance = this
         YAMFManagerProxy.addServiceConnectedListener(serviceConnectedListener)
         runCatching {
             displayManager.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
@@ -161,6 +180,7 @@ class WindowService : LifecycleService() {
 
     override fun onDestroy() {
         isServiceDestroyed = true
+        if (instance === this) instance = null
         runCatching { displayManager.unregisterDisplayListener(displayListener) }
         runCatching { unregisterReceiver(screenOffReceiver) }
         YAMFManagerProxy.removeServiceConnectedListener(serviceConnectedListener)

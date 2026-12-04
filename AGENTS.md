@@ -36,6 +36,14 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   the display release finish them.
 - Small mode scales pixels and dpi together: `dpiFor()` follows the width, so the app keeps
   its dp width and only its dp height changes when the width and height scales differ.
+- Corner snap is decided by the **finger** inside a 72dp square at a screen corner
+  (`WindowGeometry.cornerTarget`), and only while the window is expanded. Judging it from the
+  window's clamp range (`|params.x| >= maxX - margin`) is always true for a window as large as
+  the screen, so every drag that reached an edge used to shrink it, and the collapsed icon
+  inherited the same path.
+- Window z-order is add order. A window is its own overlay and only raises itself with
+  `removeViewImmediate` + `addView`; a pinned window is re-raised by
+  `WindowService.raisePinnedWindows()` after any other window comes to the front.
 
 ## Gotchas
 
@@ -70,6 +78,12 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   including the IME opening for the sidebar search. `AppWindow.rotate()` must return on a
   repeated rotation *before* it touches Small, or the window jumps back to full size whenever
   the keyboard appears.
+- An overlay positioned off-screen (`x = ±100000`) is only visible because WindowManager
+  clamps it into the display. `FLAG_LAYOUT_NO_LIMITS` removes that clamp, so the edge pill now
+  sets its own x and clamps its own y.
+- A WRAP_CONTENT overlay is re-fitted by the IME unless it opts out: the edge pill needs
+  `fitInsetsTypes = 0` + `SOFT_INPUT_ADJUST_NOTHING`, otherwise it jumps when the keyboard
+  opens and the drag no longer matches `params.y`.
 - The module is bound to the installed APK version: changing the module while
   windows are open can crash the system. Reboot after install.
 - `compileSdk = 37` needs the platform installed in CI (`sdkmanager

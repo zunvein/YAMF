@@ -41,6 +41,9 @@ class SettingViewModel @Inject constructor(
     fun setSmallWindowHeightScale(value: Float) =
         updateConfig { it.copy(smallWindowHeightScale = value) }
 
+    fun setHideTitleLabel(enabled: Boolean) =
+        updateConfig { it.copy(hideTitleLabel = enabled) }
+
     fun setColoredController(enabled: Boolean) = updateConfig { it.copy(coloredController = enabled) }
 
     fun setSurfaceView(index: Int) = updateConfig { it.copy(surfaceView = index) }
