@@ -242,6 +242,34 @@ fun SettingScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                SettingDropdown(
+                    label = stringResource(R.string.landscape_window_placement),
+                    options = listOf("Center", "Left", "Right", "Follow sidebar"),
+                    selectedIndex = config.landscapeWindowPlacement.coerceIn(0, 3),
+                    onSelect = viewModel::setLandscapeWindowPlacement
+                )
+
+                var edgeMargin by remember(config.landscapeEdgeMargin) {
+                    mutableIntStateOf(config.landscapeEdgeMargin)
+                }
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(stringResource(R.string.landscape_edge_margin))
+                        Text("$edgeMargin dp")
+                    }
+                    Slider(
+                        value = edgeMargin.toFloat(),
+                        onValueChange = { edgeMargin = it.toInt() },
+                        onValueChangeFinished = {
+                            viewModel.setLandscapeEdgeMargin(edgeMargin)
+                        },
+                        valueRange = 0f..48f
+                    )
+                }
             }
 
             SettingsSection(title = stringResource(R.string.settings)) {

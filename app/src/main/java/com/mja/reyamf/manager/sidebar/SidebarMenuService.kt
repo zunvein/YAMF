@@ -9,6 +9,7 @@ import android.util.Log
 import android.view.Display
 import android.view.Gravity
 import android.view.Surface
+import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,6 +62,7 @@ class SidebarMenuService : LifecycleService() {
     private var isLoading by mutableStateOf(true)
     private var isLoadingAllApps by mutableStateOf(true)
     private var yOffsetPx by mutableIntStateOf(0)
+    private var edgeMarginPx by mutableIntStateOf(0)
     private var isRightSide by mutableStateOf(false)
 
     override fun onBind(intent: Intent): IBinder? {
@@ -101,6 +103,7 @@ class SidebarMenuService : LifecycleService() {
                         isLoading = isLoading,
                         isRightSide = isRightSide,
                         yOffsetPx = yOffsetPx,
+                        edgeMarginPx = edgeMarginPx,
                         panelWidthDp = config.sidebarWidth,
                         panelHeightDp = config.sidebarHeight,
                         allApps = allApps,
@@ -147,6 +150,19 @@ class SidebarMenuService : LifecycleService() {
         val isLandscape = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
         val density = resources.displayMetrics.density
         val screenHeight = Resources.getSystem().displayMetrics.heightPixels
+        if (isLandscape) {
+            val cutout = display?.cutout
+            val nav = windowManager.currentWindowMetrics.windowInsets
+                .getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
+            val sideInset = if (isRightSide) {
+                maxOf(cutout?.safeInsetRight ?: 0, nav.right)
+            } else {
+                maxOf(cutout?.safeInsetLeft ?: 0, nav.left)
+            }
+            edgeMarginPx = maxOf((config.landscapeEdgeMargin * density).toInt(), sideInset)
+        } else {
+            edgeMarginPx = 0
+        }
         yOffsetPx = if (isLandscape) {
             // Landscape has little height to spare: centre the panel instead of following the
             // pill, which would push a bottom-anchored panel off the bottom edge. The side

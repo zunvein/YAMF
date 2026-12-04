@@ -49,6 +49,12 @@ class SettingViewModel @Inject constructor(
 
     fun setReduceDpiLandscape(dpi: Int) = updateConfig { it.copy(reduceDpiLandscape = dpi) }
 
+    fun setLandscapeWindowPlacement(index: Int) =
+        updateConfig { it.copy(landscapeWindowPlacement = index) }
+
+    fun setLandscapeEdgeMargin(dp: Int) =
+        updateConfig { it.copy(landscapeEdgeMargin = dp) }
+
     fun setReduceDpi(dpi: Int) = updateConfig { it.copy(reduceDPI = dpi) }
 
     fun setLaunchMethod(index: Int) = updateConfig { it.copy(windowfy = index) }

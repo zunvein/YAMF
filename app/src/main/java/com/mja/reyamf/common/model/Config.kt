@@ -30,6 +30,10 @@ data class Config(
     var defaultWindowHeightLandscape: Int = 280,
     /** DPI reduction applied to landscape windows. */
     var reduceDpiLandscape: Int = 50,
+    /** Landscape window placement: 0=center, 1=left, 2=right, 3=follow sidebar. */
+    var landscapeWindowPlacement: Int = 3,
+    /** Minimum distance from the landscape screen edge, in dp. */
+    var landscapeEdgeMargin: Int = 8,
     var hookLauncher: HookLauncher = HookLauncher(),
     var showForceShowIME: Boolean = false,
     var portraitY: Int = 0,

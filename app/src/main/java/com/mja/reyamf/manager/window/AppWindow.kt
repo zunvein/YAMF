@@ -254,8 +254,7 @@ class AppWindow(
         }
 
         params.apply {
-            // Always open dead centre. The old code added a per-window cascade offset
-            // and an 80dp lift, which made every window land somewhere different.
+            // Gravity stays CENTER; landscape placement below sets params.x as an offset.
             gravity = Gravity.CENTER
             x = 0
             y = 0
@@ -277,6 +276,7 @@ class AppWindow(
             portraitWidthDp = defaultW.toFloat()
             portraitHeightDp = defaultH.toFloat()
         }
+        applyLandscapePlacement()
 
         val owner = OverlayLifecycleOwner()
         lifecycleOwner = owner
@@ -859,6 +859,7 @@ class AppWindow(
         windowWidthDp = w.dp
         windowHeightDp = h.dp
         updateWindowLayoutSize()
+        applyLandscapePlacement()
 
         // The window size animates for ~220ms. Resizing the VirtualDisplay on every frame
         // would make the app inside re-lay out a dozen times, so apply one resize at the end.
@@ -879,6 +880,32 @@ class AppWindow(
                 YAMFManagerProxy.resizeVirtualDisplay(displayId, wPx, hPx, dpi)
             }
         }
+    }
+
+    /**
+     * Landscape placement setting. Gravity stays CENTER, so params.x is an offset from the
+     * middle of the screen. Portrait always returns to the centre.
+     */
+    private fun applyLandscapePlacement() {
+        if (orientation != 1) {
+            params.x = 0
+            return
+        }
+        val placeRight = when (config.landscapeWindowPlacement) {
+            1 -> false
+            2 -> true
+            3 -> config.sidebarPosition
+            else -> {
+                params.x = 0
+                return
+            }
+        }
+        val screenW = context.resources.displayMetrics.widthPixels
+        val windowW = (previewWidthDp.value + 4f).dpToPx().toInt()
+        val marginPx = config.landscapeEdgeMargin.dpToPx().toInt()
+        val range = ((screenW - windowW) / 2).coerceAtLeast(0)
+        val offset = (range - marginPx).coerceAtLeast(0)
+        params.x = if (placeRight) offset else -offset
     }
 
     private fun rememberSizeForOrientation() {

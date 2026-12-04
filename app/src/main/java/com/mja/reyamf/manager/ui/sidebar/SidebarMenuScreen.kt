@@ -84,6 +84,7 @@ fun SidebarMenuScreen(
     isLoading: Boolean,
     isRightSide: Boolean,
     yOffsetPx: Int,
+    edgeMarginPx: Int,
     panelWidthDp: Int,
     panelHeightDp: Int,
     allApps: List<AppInfo>,
@@ -139,7 +140,9 @@ fun SidebarMenuScreen(
             visible = isVisible,
             modifier = Modifier
                 .align(if (isRightSide) Alignment.TopEnd else Alignment.TopStart)
-                .offset { IntOffset(0, yOffsetPx) }
+                .offset {
+                    IntOffset(if (isRightSide) -edgeMarginPx else edgeMarginPx, yOffsetPx)
+                }
                 .padding(horizontal = 6.dp),
             enter = fadeIn(tween(200)) + slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) {
                 if (isRightSide) it else -it

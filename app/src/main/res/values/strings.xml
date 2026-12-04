@@ -56,6 +56,8 @@
     <string name="launch_sidebar">Launch sidebar</string>
     <string name="reduce_dpi">Reduce DPI</string>
     <string name="reduce_dpi_landscape">Landscape reduce DPI</string>
+    <string name="landscape_window_placement">Landscape window placement</string>
+    <string name="landscape_edge_margin">Landscape edge margin</string>
     <string name="sidebar_transparency">Sidebar Transparency</string>
     <string name="sidebar_width">Sidebar width</string>
     <string name="sidebar_height">Sidebar height</string>
