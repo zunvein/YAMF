@@ -1098,7 +1098,7 @@ class AppWindow(
         if (isCollapsed) {
             // A collapsed icon is not a window: keep it on its side of the new screen instead of
             // running the window size and landscape placement logic below.
-            placeCollapsedIcon(keepSide = true)
+            placeCollapsedIcon()
             Log.d(
                 TAG,
                 "rotate: icon ->$newOrientation x=${params.x} y=${params.y} " +
@@ -1186,18 +1186,33 @@ class AppWindow(
         }
     }
 
+    /** The collapsed icon is a 42dp box plus a 2dp border and 2dp padding on each side. */
+    private val collapsedIconPx: Int get() = 46.dpToPx().toInt()
+
     /**
-     * Collapsed icon placement. The icon lives on a screen side (never in the middle) so it
-     * stays reachable and never covers the content: [keepSide] keeps the side it had before a
-     * rotation, otherwise the side comes from where the window was.
+     * Range (centre-relative) that keeps the 46dp icon inside the screen. It cannot use
+     * [horizontalRange]: that one measures the compose view, and when the icon is placed the
+     * view is still the full window, which put the icon near the middle of the screen.
      */
-    private fun placeCollapsedIcon(keepSide: Boolean = false) {
-        val range = horizontalRange()
-        val right = if (keepSide && hasIconPosition) iconOnRight else params.x > 0
-        params.x = if (right) range else -range
-        val vertical = verticalRange()
-        params.y = (if (keepSide && hasIconPosition) iconY else params.y)
-            .coerceIn(-vertical, vertical)
+    private fun iconRangeX(): Int {
+        val screen = if (screenW > 0) screenW else context.resources.displayMetrics.widthPixels
+        return ((screen - collapsedIconPx) / 2).coerceAtLeast(0)
+    }
+
+    private fun iconRangeY(): Int {
+        val screen = if (screenH > 0) screenH else context.resources.displayMetrics.heightPixels
+        return ((screen - collapsedIconPx) / 2).coerceAtLeast(0)
+    }
+
+    /**
+     * Collapsed icon placement: the side and height the user last put it on, or, the first
+     * time, the side the window was on. It never lands in the middle of the screen.
+     */
+    private fun placeCollapsedIcon() {
+        val right = if (hasIconPosition) iconOnRight else params.x > 0
+        val vertical = iconRangeY()
+        params.x = if (right) iconRangeX() else -iconRangeX()
+        params.y = (if (hasIconPosition) iconY else params.y).coerceIn(-vertical, vertical)
         iconOnRight = right
         iconY = params.y
         hasIconPosition = true
@@ -1206,10 +1221,9 @@ class AppWindow(
 
     /** Snaps the collapsed icon to the nearest screen side after a drag. */
     private fun snapCollapsedIcon() {
-        val range = horizontalRange()
         val right = params.x > 0
-        params.x = if (right) range else -range
-        params.y = params.y.coerceIn(-verticalRange(), verticalRange())
+        params.x = if (right) iconRangeX() else -iconRangeX()
+        params.y = params.y.coerceIn(-iconRangeY(), iconRangeY())
         iconOnRight = right
         iconY = params.y
         hasIconPosition = true
