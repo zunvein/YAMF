@@ -159,7 +159,8 @@ object YAMFManagerProxy : IYAMFManager, DeathRecipient {
     }
 
     override fun destroyWindow(displayId: Int) {
-        service?.destroyWindow(displayId)
+        runCatching { service?.destroyWindow(displayId) }
+            .onFailure { Log.e(TAG, "destroyWindow failed for display=$displayId", it) }
     }
 
     override fun windowMovedToTop(displayId: Int) {

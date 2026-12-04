@@ -113,6 +113,8 @@ object YAMFManager : IYAMFManager.Stub() {
 
     private val windowList = mutableListOf<Int>()
     private val sessions = ConcurrentHashMap<Int, VirtualDisplaySession>()
+    /** Displays whose window is being torn down; their task callbacks must not re-enter teardown. */
+    private val closingDisplays = ConcurrentHashMap.newKeySet<Int>()
     private val windowClients = ConcurrentHashMap<IBinder, IWindowClient>()
     private val pendingWindows = ConcurrentHashMap<Int, Bundle>()
     // StartCmd deferred until the user-space surface is attached (avoids VD mirroring main display)
@@ -226,6 +228,10 @@ object YAMFManager : IYAMFManager.Stub() {
     }
 
     private fun handleTaskEnded(displayId: Int, endedTaskId: Int, source: String) {
+        if (closingDisplays.contains(displayId)) {
+            log(TAG, "$source display=$displayId taskId=$endedTaskId ignored (closing)")
+            return
+        }
         if (endedTaskId >= 0) taskDisplayMap.remove(endedTaskId)
         val session = sessions[displayId]
         if (pendingStartCmds.containsKey(displayId) || (session != null && System.currentTimeMillis() - session.createdAt < 2500L)) {
@@ -862,20 +868,53 @@ object YAMFManager : IYAMFManager.Stub() {
 
     override fun destroyWindow(displayId: Int) {
         runMain {
-            pendingStartCmds.remove(displayId)
-            displayPackages.remove(displayId)
-            // Closing a window means closing the app: finish the root tasks that were
-            // created for it. Moving them to display 0 instead made Close look like
-            // "send this app to fullscreen". Tasks are removed before the VirtualDisplay
-            // is released, so nothing is left orphaned on a dead display.
-            runCatching {
-                Instances.activityTaskManager.getAllRootTaskInfosOnDisplay(displayId)
-                    .forEach { task ->
-                        Instances.activityTaskManager.removeTask(task.taskId)
+            // The task-removal callback can run while this teardown is in progress.
+            // Ignore it here: this method owns the release of the session and window.
+            if (!closingDisplays.add(displayId)) {
+                log(TAG, "destroyWindow: display=$displayId already closing")
+                return@runMain
+            }
+            try {
+                runCatching {
+                    pendingStartCmds.remove(displayId)
+                    displayPackages.remove(displayId)
+                    // Closing a window means closing the app: finish the root tasks that
+                    // were created for it. If Android refuses to finish one, move it back
+                    // to the main display instead of releasing the VirtualDisplay with a
+                    // live task on it; an orphaned task blocks later windows.
+                    val token = Binder.clearCallingIdentity()
+                    try {
+                        Instances.activityTaskManager.getAllRootTaskInfosOnDisplay(displayId)
+                            .forEach { task ->
+                                val removed = runCatching {
+                                    Instances.activityTaskManager.removeTask(task.taskId)
+                                }.getOrElse { e ->
+                                    log(TAG, "destroyWindow: removeTask failed for task=${task.taskId}", e)
+                                    false
+                                }
+                                log(TAG, "destroyWindow: display=$displayId task=${task.taskId} removed=$removed")
+                                if (!removed) {
+                                    log(TAG, "destroyWindow: task=${task.taskId} not removed, moving to display 0")
+                                    runCatching {
+                                        Instances.activityTaskManager.moveRootTaskToDisplay(task.taskId, 0)
+                                    }.onFailure {
+                                        log(TAG, "destroyWindow: fallback move failed for task=${task.taskId}", it)
+                                    }
+                                }
+                            }
+                    } finally {
+                        Binder.restoreCallingIdentity(token)
                     }
-            }.onFailure { log(TAG, "destroyWindow: failed to finish tasks", it) }
-            sessions.remove(displayId)?.release()
-            removeWindow(displayId)
+                }.onFailure {
+                    log(TAG, "destroyWindow: failed to finish tasks", it)
+                }
+            } finally {
+                runCatching { sessions.remove(displayId)?.release() }
+                    .onFailure { log(TAG, "destroyWindow: failed to release display=$displayId", it) }
+                runCatching { removeWindow(displayId) }
+                    .onFailure { log(TAG, "destroyWindow: failed to remove window=$displayId", it) }
+                closingDisplays.remove(displayId)
+            }
         }
     }
 
