@@ -1284,8 +1284,8 @@ object YAMFManager : IYAMFManager.Stub() {
 
         runCatching {
             val binder = ServiceManager.getService("input_method") ?: return@runCatching
-            val imms = binder.queryLocalInterface(binder.interfaceDescriptor)
-                ?: return@runCatching
+            val descriptor = binder.interfaceDescriptor ?: return@runCatching
+            val imms = binder.queryLocalInterface(descriptor) ?: return@runCatching
             val token = focusedWindowToken(displayId) ?: run {
                 val curClient = getObjectField(imms, "mCurClient") ?: return@runCatching
                 (getObjectField(curClient, "client") as? android.os.IInterface)?.asBinder()
