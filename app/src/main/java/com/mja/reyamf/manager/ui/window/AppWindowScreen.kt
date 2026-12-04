@@ -81,6 +81,7 @@ fun AppWindowScreen(
     isSnapArmed: Boolean,
     isPinned: Boolean,
     onTogglePin: () -> Unit,
+    onShowKeyboard: () -> Unit,
     onBack: () -> Unit,
     onMinimize: () -> Unit,
     onMinimizeBackground: () -> Unit,
@@ -218,6 +219,7 @@ fun AppWindowScreen(
                                         isSmall = isSmall,
                                         onTogglePin = onTogglePin,
                                         isPinned = isPinned,
+                                        onShowKeyboard = onShowKeyboard,
                                         onFullscreen = onFullscreen,
                                         onCollapse = onCollapse,
                                         onClose = onClose,
@@ -306,6 +308,7 @@ private fun TitleBar(
     isSmall: Boolean,
     onTogglePin: () -> Unit,
     isPinned: Boolean,
+    onShowKeyboard: () -> Unit,
     onFullscreen: () -> Unit,
     onCollapse: () -> Unit,
     onClose: () -> Unit,
@@ -447,6 +450,16 @@ private fun TitleBar(
                     onClick = {
                         menuOpen = false
                         onTogglePin()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.show_keyboard)) },
+                    leadingIcon = {
+                        Icon(painterResource(R.drawable.ic_keyboard), contentDescription = null)
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onShowKeyboard()
                     }
                 )
                 DropdownMenuItem(

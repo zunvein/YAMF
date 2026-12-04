@@ -25,6 +25,7 @@ import android.os.Bundle
 import android.os.IBinder
 import android.os.Parcel
 import android.os.Process
+import android.os.ServiceManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.Display
@@ -1266,6 +1267,42 @@ object YAMFManager : IYAMFManager.Stub() {
             moveToTop(displayId)
         }
     }
+
+    /**
+     * Shows the keyboard inside the window on [displayId].
+     *
+     * Apps in a virtual display only get an IME when the display's policy is LOCAL, and some
+     * of them never ask for it even then. Flip the policy for this window, then ask
+     * InputMethodManagerService (in-process, so no permission or uid check) to show the input
+     * for the display's focused window.
+     */
+    override fun showKeyboard(displayId: Int) {
+        runCatching {
+            (Instances.windowManager as WindowManagerHidden)
+                .setDisplayImePolicy(displayId, WindowManagerHidden.DISPLAY_IME_POLICY_LOCAL)
+        }.onFailure { log(TAG, "showKeyboard: ime policy failed for display=$displayId", it) }
+
+        runCatching {
+            val binder = ServiceManager.getService("input_method") ?: return@runCatching
+            val imms = binder.queryLocalInterface(binder.interfaceDescriptor)
+                ?: return@runCatching
+            val token = focusedWindowToken(displayId) ?: run {
+                val curClient = getObjectField(imms, "mCurClient") ?: return@runCatching
+                (getObjectField(curClient, "client") as? android.os.IInterface)?.asBinder()
+            } ?: return@runCatching
+            callMethod(imms, "showCurrentInputLocked", token, null, 0, 0, null, 0)
+            log(TAG, "showKeyboard: asked IMMS on display=$displayId")
+        }.onFailure { log(TAG, "showKeyboard failed for display=$displayId", it) }
+    }
+
+    /** Window token of the window that currently has input focus on [displayId]. */
+    private fun focusedWindowToken(displayId: Int): IBinder? = runCatching {
+        val windowManagerService = getObjectField(activityManagerService, "mWindowManager")
+        val root = getObjectField(windowManagerService, "mRoot")
+        val displayContent = callMethod(root, "getDisplayContent", displayId)
+        val focus = getObjectField(displayContent, "mCurrentFocus")
+        (getObjectField(focus, "mClient") as? android.os.IInterface)?.asBinder()
+    }.getOrNull()
 
     private val OpenInYAMFBroadcastReceiver: BroadcastReceiver.(Context, Intent) -> Unit =
         { _: Context, intent: Intent ->

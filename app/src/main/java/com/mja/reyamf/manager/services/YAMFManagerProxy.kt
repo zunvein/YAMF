@@ -183,4 +183,8 @@ object YAMFManagerProxy : IYAMFManager, DeathRecipient {
     override fun windowMovedToTop(displayId: Int) {
         service?.windowMovedToTop(displayId)
     }
+
+    override fun showKeyboard(displayId: Int) {
+        service?.showKeyboard(displayId)
+    }
 }

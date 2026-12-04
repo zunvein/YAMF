@@ -270,6 +270,7 @@ class AppWindow(
         val displayManager = context.getSystemService(DISPLAY_SERVICE) as DisplayManager
         val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY)
         val rotation = display?.rotation ?: Surface.ROTATION_0
+        refreshScreenSize()
         params.y = when (rotation) {
             Surface.ROTATION_0, Surface.ROTATION_180 -> {
                 orientation = 0
@@ -343,6 +344,9 @@ class AppWindow(
                         isPinned = isPinned,
                         onTogglePin = {
                             togglePin()
+                        },
+                        onShowKeyboard = {
+                            YAMFManagerProxy.showKeyboard(displayId)
                         },
                         onBack = {
                             YAMFManagerProxy.injectKeyEvent(displayId, KeyEvent.KEYCODE_BACK)
@@ -1092,6 +1096,7 @@ class AppWindow(
         if (smallMode) exitSmall()
         rememberSizeForOrientation()
         orientation = newOrientation
+        refreshScreenSize()
         val w = if (newOrientation == 1) {
             if (landscapeWidthDp > 0f) landscapeWidthDp else config.defaultWindowWidthLandscape.toFloat()
         } else {
@@ -1109,6 +1114,16 @@ class AppWindow(
         windowHeightDp = clampedH.dp
         updateWindowLayoutSize()
         applyLandscapePlacement()
+        // Clamp right away against the fresh display size. The animated resize below takes
+        // ~220ms, and a window placed for the old orientation would sit half off the screen
+        // until something else moved it.
+        clampToScreen()
+        runCatching { windowManager.updateViewLayout(composeView, params) }
+        Log.d(
+            TAG,
+            "rotate: ->$newOrientation size=${clampedW.toInt()}x${clampedH.toInt()} " +
+                "x=${params.x} y=${params.y} screen=${screenW}x$screenH"
+        )
 
         // The window size animates for ~220ms. Resizing the VirtualDisplay on every frame
         // would make the app inside re-lay out a dozen times, so apply one resize at the end.
@@ -1143,10 +1158,10 @@ class AppWindow(
                 return
             }
         }
-        val screenW = context.resources.displayMetrics.widthPixels
+        val screen = if (screenW > 0) screenW else context.resources.displayMetrics.widthPixels
         val windowW = (previewWidthDp.value + 4f).dpToPx().toInt()
         val marginPx = config.landscapeEdgeMargin.dpToPx().toInt()
-        val range = ((screenW - windowW) / 2).coerceAtLeast(0)
+        val range = ((screen - windowW) / 2).coerceAtLeast(0)
         val offset = (range - marginPx).coerceAtLeast(0)
         params.x = if (placeRight) offset else -offset
     }
@@ -1171,8 +1186,8 @@ class AppWindow(
             params.x = iconX
             params.y = iconY
         } else {
-            val screenW = context.resources.displayMetrics.widthPixels
-            val edge = ((screenW - collapsedIconPx) / 2).coerceAtLeast(0)
+            val screen = if (screenW > 0) screenW else context.resources.displayMetrics.widthPixels
+            val edge = ((screen - collapsedIconPx) / 2).coerceAtLeast(0)
             params.x = if (config.sidebarPosition) edge else -edge
             params.y = params.y.coerceIn(-verticalRange(), verticalRange())
             rememberIconPosition()
@@ -1191,8 +1206,18 @@ class AppWindow(
         if (!::composeView.isInitialized) return
         val hRange = horizontalRange()
         val vRange = verticalRange()
-        params.x = params.x.coerceIn(-hRange, hRange)
-        params.y = params.y.coerceIn(-vRange, vRange)
+        val newX = params.x.coerceIn(-hRange, hRange)
+        val newY = params.y.coerceIn(-vRange, vRange)
+        if (newX != params.x || newY != params.y) {
+            Log.d(
+                TAG,
+                "clampToScreen: (${params.x},${params.y})->($newX,$newY) " +
+                    "range=${hRange}x$vRange view=${composeView.width}x${composeView.height} " +
+                    "screen=${screenW}x$screenH"
+            )
+        }
+        params.x = newX
+        params.y = newY
         if (isCollapsed) rememberIconPosition()
     }
 
@@ -1346,6 +1371,8 @@ class AppWindow(
                 clearSnapArm()
                 val screen = screenSize()
                 dragScreen.set(screen.x, screen.y)
+                screenW = screen.x
+                screenH = screen.y
                 velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain()?.apply {
                     addScreenEvent(event)
@@ -1384,27 +1411,48 @@ class AppWindow(
                         tracker.computeCurrentVelocity(1000)
                         startFling(tracker.xVelocity, tracker.yVelocity)
                     }
-                } else when {
-                    isCollapsed -> {
-                        isCollapsed = false
-                        // The collapsed icon is its own handle: dragging it must not
-                        // relocate the app window, so un-collapsing returns to the
-                        // offset the window had before it was collapsed.
-                        params.x = collapsedWindowX
-                        params.y = collapsedWindowY
-                        updateWindowLayoutSize()
-                        runCatching { windowManager.updateViewLayout(composeView, params) }
-                        // The window grows over ~220ms; clamp once it has its real size so a
-                        // rotation while collapsed cannot leave it half off the screen.
-                        composeView.postDelayed({
-                            if (!isCollapsed && !isDestroyed) {
-                                clampToScreen()
+                } else {
+                    // Double tap on the expanded title bar closes the window. A tap that
+                    // changes state (expand, leave Small, restore) resets the timer, so a quick
+                    // second tap cannot close a window the first tap just restored.
+                    val now = System.currentTimeMillis()
+                    if (!isCollapsed && !isMini && now - lastClickTime < DOUBLE_CLICK_TIME_DELTA) {
+                        lastClickTime = 0L
+                        performClose()
+                    } else {
+                        lastClickTime = now
+                        when {
+                            isCollapsed -> {
+                                isCollapsed = false
+                                // The collapsed icon is its own handle: dragging it must not
+                                // relocate the app window, so un-collapsing returns to the
+                                // offset the window had before it was collapsed.
+                                params.x = collapsedWindowX
+                                params.y = collapsedWindowY
+                                updateWindowLayoutSize()
                                 runCatching { windowManager.updateViewLayout(composeView, params) }
+                                // The window grows over ~220ms; clamp once it has its real size
+                                // so a rotation while collapsed cannot leave it half off.
+                                composeView.postDelayed({
+                                    if (!isCollapsed && !isDestroyed) {
+                                        clampToScreen()
+                                        runCatching {
+                                            windowManager.updateViewLayout(composeView, params)
+                                        }
+                                    }
+                                }, 260)
+                                lastClickTime = 0L
                             }
-                        }, 260)
+                            smallMode -> {
+                                exitSmall()
+                                lastClickTime = 0L
+                            }
+                            isMini -> {
+                                restoreMini()
+                                lastClickTime = 0L
+                            }
+                        }
                     }
-                    smallMode -> exitSmall()
-                    isMini -> restoreMini()
                 }
                 tracker?.recycle()
             }
@@ -1425,18 +1473,32 @@ class AppWindow(
     }
 
     /**
+     * Screen size in px, cached when the window is created, when the phone rotates and when a
+     * drag starts. The app's own resources lag behind a rotation, and clamping against the old
+     * screen left a window half off the new one until the next drag.
+     */
+    private var screenW = 0
+    private var screenH = 0
+
+    private fun refreshScreenSize() {
+        val size = screenSize()
+        screenW = size.x
+        screenH = size.y
+    }
+
+    /**
      * Window gravity is CENTER, so params.x/y are offsets from the middle of the screen.
      * These are the offsets that keep the whole window on screen; without them a drag can
      * push the title bar off the top edge and there is no way to grab it again.
      */
     private fun horizontalRange(): Int {
-        val screen = context.resources.displayMetrics.widthPixels
+        val screen = if (screenW > 0) screenW else context.resources.displayMetrics.widthPixels
         val view = if (::composeView.isInitialized) composeView.width else 0
         return ((screen - view) / 2).coerceAtLeast(0)
     }
 
     private fun verticalRange(): Int {
-        val screen = context.resources.displayMetrics.heightPixels
+        val screen = if (screenH > 0) screenH else context.resources.displayMetrics.heightPixels
         val view = if (::composeView.isInitialized) composeView.height else 0
         return ((screen - view) / 2).coerceAtLeast(0)
     }

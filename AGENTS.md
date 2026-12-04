@@ -103,6 +103,16 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   this phone has two home apps, so `resolveActivity(CATEGORY_HOME)` answers with the resolver
   and the launcher counted as a live app task, which kept a dead window open as a floating
   launcher.
+- Clamping must use the cached `Display.getSize()`, never `resources.displayMetrics`: the app's
+  resources lag behind a rotation and report the app area, so a window placed for the old
+  orientation stayed half off the new one until a drag clamped it.
+- The keyboard only appears inside a window when the virtual display's IME policy is LOCAL
+  (`showImeInWindow`). The "Show keyboard" menu item flips the policy for that window and calls
+  InputMethodManagerService in-process (`showCurrentInputLocked`) with the display's focused
+  window token, because the binder path would fail its uid check.
+- Double tap on the expanded title bar closes the window. A tap that changes state (expand a
+  collapsed icon, leave Small, restore from mini) resets the double-tap timer so a quick second
+  tap cannot close what the first tap just restored.
 - The module is bound to the installed APK version: changing the module while
   windows are open can crash the system. Reboot after install.
 - `compileSdk = 37` needs the platform installed in CI (`sdkmanager

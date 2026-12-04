@@ -74,4 +74,10 @@ interface IYAMFManager {
     void getWindowStates(IWindowStateCallback callback);
 
     void windowMovedToTop(int displayId);
+
+    /**
+     * Shows the keyboard for the window on this display: switches the display's IME policy to
+     * LOCAL and asks the input method service to show input for the display's focused window.
+     */
+    void showKeyboard(int displayId);
 }
