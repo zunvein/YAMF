@@ -66,6 +66,10 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
 - A landscape window can be taller than the landscape screen (defaults, or a size remembered
   from portrait). `clampSizeToScreen()` caps it against the Display's current size, which
   follows the rotation before the app's own resources do.
+- `WindowService`'s DisplayListener fires on every configuration change of the default display,
+  including the IME opening for the sidebar search. `AppWindow.rotate()` must return on a
+  repeated rotation *before* it touches Small, or the window jumps back to full size whenever
+  the keyboard appears.
 - The module is bound to the installed APK version: changing the module while
   windows are open can crash the system. Reboot after install.
 - `compileSdk = 37` needs the platform installed in CI (`sdkmanager

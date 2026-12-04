@@ -1012,11 +1012,14 @@ class AppWindow(
      */
     fun rotate(rotation: Int) {
         if (isDestroyed) return
+        val newOrientation = if (rotation == 1 || rotation == 3) 1 else 0
+        // The default display reports a change for every configuration change, including the IME
+        // opening for the sidebar search. Bail out before touching Small, otherwise the window
+        // jumps back to full size every time the keyboard appears.
+        if (newOrientation == orientation) return
         // Small is a zoom of the size the window had; leave it before swapping orientations so
         // the stored size is the normal one, not the shrunken one.
         if (smallMode) exitSmall()
-        val newOrientation = if (rotation == 1 || rotation == 3) 1 else 0
-        if (newOrientation == orientation) return
         rememberSizeForOrientation()
         orientation = newOrientation
         val w = if (newOrientation == 1) {
