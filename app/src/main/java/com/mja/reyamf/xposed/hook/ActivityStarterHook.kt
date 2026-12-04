@@ -226,6 +226,14 @@ object ActivityStarterHook {
             return
         }
 
+        // The system starts a home task on every virtual display. Redirecting that launch puts
+        // the launcher on top of an existing window ("my Instagram window turned into
+        // launcher3") instead of the new display that asked for it.
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+            log(TAG, "Skip: home launch for $targetPackage")
+            return
+        }
+
         val targetDisplayId = YAMFManager.findDisplayIdForPackage(targetPackage, userId)
         if (targetDisplayId == null) {
             log(TAG, "No match: $targetPackage user=$userId is not active in any reYAMF window")

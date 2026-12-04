@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.IPackageManagerHidden
+import android.content.pm.PackageManager
 import android.content.pm.PackageManagerHidden
 import android.content.pm.UserInfo
 import android.graphics.Bitmap
@@ -276,17 +277,36 @@ object YAMFManager : IYAMFManager.Stub() {
 
     /** Root tasks on [displayId] other than [excludeTaskId], or null when the query failed. */
     private fun countTasksOnDisplay(displayId: Int, excludeTaskId: Int): Int? {
+        // Every virtual display gets a home task from the system. Counting it would keep a dead
+        // window alive forever as a floating launcher, so only real app tasks count.
+        val homePackage = homePackageName()
         val token = Binder.clearCallingIdentity()
         return try {
             runCatching {
                 Instances.activityTaskManager.getAllRootTaskInfosOnDisplay(displayId)
-                    .count { it.taskId != excludeTaskId }
+                    .count { task ->
+                        task.taskId != excludeTaskId &&
+                            (homePackage == null || task.topActivity?.packageName != homePackage)
+                    }
             }.onFailure {
                 log(TAG, "countTasksOnDisplay: query failed for display=$displayId", it)
             }.getOrNull()
         } finally {
             Binder.restoreCallingIdentity(token)
         }
+    }
+
+    @Volatile
+    private var cachedHomePackage: String? = null
+
+    private fun homePackageName(): String? {
+        cachedHomePackage?.let { return it }
+        return runCatching {
+            Instances.packageManager.resolveActivity(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                PackageManager.MATCH_DEFAULT_ONLY
+            )?.activityInfo?.packageName
+        }.getOrNull()?.also { cachedHomePackage = it }
     }
 
     private fun addWindow(id: Int) {
