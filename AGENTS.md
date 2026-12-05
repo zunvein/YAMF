@@ -117,8 +117,15 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   release, remembers that side plus a vertical offset, and `rotate()` re-places it on the same
   side instead of running the window placement logic. Its clamp uses `Display.getSize()`, the
   app area, so it cannot sit under the cutout or the navigation bar.
-- The module is bound to the installed APK version: changing the module while
-  windows are open can crash the system. Reboot after install.
+- A rotation is one hard cut, never a tween. `AppWindow.rotate()` sets `rotationSettling`, which
+  makes the Compose size animation snap and ignores surface-driven VirtualDisplay resizes until
+  the settle job (300ms) lifts it; the clamp then runs against the *target* size, not the view
+  that still holds the old orientation. Tweening it made the window pass through "old width +
+  new height" frames and resized the virtual display on every one of them: a 90-degree flip
+  showed a fat, half-off window for seconds on the test phone.
+- This ROM keeps no logcat lines for the app uid (`logcat -d --uid <app>` is empty). The window
+  process mirrors its rotation lines through `IYAMFManager.logLine` into `/data/system/reYAMF.log`
+  (`I/reYAMF_Window`), because `android.util.Log` from the app never reaches any buffer.
 - `compileSdk = 37` needs the platform installed in CI (`sdkmanager
   "platforms;android-37"`).
 - Signing key lives in GitHub secrets (`KEYSTORE_B64`, `KEYSTORE_PASSWORD`);

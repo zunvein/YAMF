@@ -198,6 +198,14 @@ class AppWindow(
     private var isReordering = false
     private var isAnimatingSize = false
     private var sizeAnimationJob: Job? = null
+    /**
+     * Set from [rotate] until the new orientation's size has landed. While it is on the Compose
+     * size animation snaps and surface-driven VirtualDisplay resizes are ignored: a rotation is
+     * one hard cut. Tweening it made the window pass through "old width + new height" frames and
+     * resize the virtual display on every one of them, which on this phone turned a 90-degree
+     * flip into a several-second fat window.
+     */
+    private var rotationSettling by mutableStateOf(false)
     private var windowSurface: Surface? = null
     private var savedSurfaceTexture: SurfaceTexture? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
@@ -331,6 +339,7 @@ class AppWindow(
                         isCollapsed = isCollapsed,
                         isMini = isMini,
                         isSmall = smallMode,
+                        isRotating = rotationSettling,
                         isClosing = isClosing,
                         taskIcon = taskIcon,
                         taskLabel = taskLabel,
@@ -882,6 +891,15 @@ class AppWindow(
     }
 
     /**
+     * This ROM keeps no logcat lines for the app uid (the buffer has zero of them), so the
+     * rotation path also goes through the module's file log in system_server.
+     */
+    private fun wlog(message: String) {
+        Log.d(TAG, message)
+        runCatching { YAMFManagerProxy.logLine(message) }
+    }
+
+    /**
      * Arms the corner snap while the finger sits in a screen corner. Only the expanded window
      * may shrink: a collapsed icon or a mini window dragged into a corner stays what it is.
      */
@@ -1099,8 +1117,7 @@ class AppWindow(
             // A collapsed icon is not a window: keep it on its side of the new screen instead of
             // running the window size and landscape placement logic below.
             placeCollapsedIcon()
-            Log.d(
-                TAG,
+            wlog(
                 "rotate: icon ->$newOrientation x=${params.x} y=${params.y} " +
                     "screen=${screenW}x$screenH"
             )
@@ -1117,33 +1134,38 @@ class AppWindow(
             if (portraitHeightDp > 0f) portraitHeightDp else config.defaultWindowHeight.toFloat()
         }
         val (clampedW, clampedH) = clampSizeToScreen(w, h)
+        // Snap the Compose size before the new dp values land, so the view jumps from the old
+        // shape to the new one instead of tweening through "old width + new height" frames.
+        rotationSettling = true
         previewWidthDp = clampedW.dp
         previewHeightDp = clampedH.dp
         windowWidthDp = clampedW.dp
         windowHeightDp = clampedH.dp
         updateWindowLayoutSize()
         applyLandscapePlacement()
-        // Clamp right away against the fresh display size. The animated resize below takes
-        // ~220ms, and a window placed for the old orientation would sit half off the screen
-        // until something else moved it.
+        // Clamp and resize against the target size, not the view that still holds the old
+        // orientation's size. A window placed for the old orientation would sit half off the
+        // screen until something else moved it.
         clampToScreen()
         runCatching { windowManager.updateViewLayout(composeView, params) }
-        Log.d(
-            TAG,
+        applyVirtualDisplaySize()
+        wlog(
             "rotate: ->$newOrientation size=${clampedW.toInt()}x${clampedH.toInt()} " +
                 "x=${params.x} y=${params.y} screen=${screenW}x$screenH"
         )
 
-        // The window size animates for ~220ms. Resizing the VirtualDisplay on every frame
-        // would make the app inside re-lay out a dozen times, so apply one resize at the end.
+        // The surface catches up within a frame or two because the size animation snaps. This
+        // job only lifts the settling guard and runs one last clamp with the real view size.
         sizeAnimationJob?.cancel()
         isAnimatingSize = true
         sizeAnimationJob = CoroutineScope(Dispatchers.Main).launch {
-            delay(260)
+            delay(300)
             isAnimatingSize = false
             if (!isDestroyed) {
+                rotationSettling = false
                 clampToScreen()
                 runCatching { windowManager.updateViewLayout(composeView, params) }
+                // Safety net: the surface may have changed size while settling was on.
                 applyVirtualDisplaySize()
             }
         }
@@ -1244,11 +1266,10 @@ class AppWindow(
         val newX = params.x.coerceIn(-hRange, hRange)
         val newY = params.y.coerceIn(-vRange, vRange)
         if (newX != params.x || newY != params.y) {
-            Log.d(
-                TAG,
+            wlog(
                 "clampToScreen: (${params.x},${params.y})->($newX,$newY) " +
-                    "range=${hRange}x$vRange view=${composeView.width}x${composeView.height} " +
-                    "screen=${screenW}x$screenH"
+                    "range=${hRange}x$vRange size=${rangeWidthPx()}x${rangeHeightPx()} " +
+                    "screen=${screenW}x$screenH settling=$rotationSettling"
             )
         }
         params.x = newX
@@ -1296,7 +1317,7 @@ class AppWindow(
     }
 
     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
-        if (isResizingLayout || isAnimatingSize || isCollapsed || isMini) return
+        if (isResizingLayout || isAnimatingSize || rotationSettling || isCollapsed || isMini) return
         if (isResize) {
             newDpi = dpiFor(width, height)
             YAMFManagerProxy.resizeVirtualDisplay(displayId, width, height, newDpi)
@@ -1368,7 +1389,7 @@ class AppWindow(
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        if (isResizingLayout || isAnimatingSize || isCollapsed || isMini) return
+        if (isResizingLayout || isAnimatingSize || rotationSettling || isCollapsed || isMini) return
         newDpi = dpiFor(width, height)
         YAMFManagerProxy.resizeVirtualDisplay(displayId, width, height, newDpi)
     }
@@ -1525,20 +1546,39 @@ class AppWindow(
     }
 
     /**
+     * Size the clamp has to respect. While a rotation is settling the view still holds the old
+     * orientation's size, so use the size the window is about to have; otherwise a clamp (or a
+     * drag) in that window would judge the window by a shape it no longer has.
+     */
+    private fun rangeWidthPx(): Int = when {
+        rotationSettling && !isCollapsed && !isMini -> computeTargetWindowWidthPx()
+        ::composeView.isInitialized -> composeView.width
+        else -> 0
+    }
+
+    private fun rangeHeightPx(): Int = when {
+        rotationSettling && !isCollapsed && !isMini -> targetWindowHeightPx()
+        ::composeView.isInitialized -> composeView.height
+        else -> 0
+    }
+
+    /** Title bar plus the 2dp border and 2dp padding around the window card. */
+    private fun targetWindowHeightPx(): Int =
+        (previewHeightDp.value + TITLE_BAR_HEIGHT_DP + 4f).dpToPx().toInt()
+
+    /**
      * Window gravity is CENTER, so params.x/y are offsets from the middle of the screen.
      * These are the offsets that keep the whole window on screen; without them a drag can
      * push the title bar off the top edge and there is no way to grab it again.
      */
     private fun horizontalRange(): Int {
         val screen = if (screenW > 0) screenW else context.resources.displayMetrics.widthPixels
-        val view = if (::composeView.isInitialized) composeView.width else 0
-        return ((screen - view) / 2).coerceAtLeast(0)
+        return ((screen - rangeWidthPx()) / 2).coerceAtLeast(0)
     }
 
     private fun verticalRange(): Int {
         val screen = if (screenH > 0) screenH else context.resources.displayMetrics.heightPixels
-        val view = if (::composeView.isInitialized) composeView.height else 0
-        return ((screen - view) / 2).coerceAtLeast(0)
+        return ((screen - rangeHeightPx()) / 2).coerceAtLeast(0)
     }
 
     private fun startFling(velocityX: Float, velocityY: Float) {

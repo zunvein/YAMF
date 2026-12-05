@@ -71,6 +71,7 @@ fun AppWindowScreen(
     isCollapsed: Boolean,
     isMini: Boolean,
     isSmall: Boolean,
+    isRotating: Boolean,
     isClosing: Boolean,
     taskIcon: Bitmap?,
     taskLabel: String,
@@ -121,12 +122,14 @@ fun AppWindowScreen(
 
     val currentWidth by animateDpAsState(
         targetValue = if (isMini) windowWidthDp / 2 else windowWidthDp,
-        animationSpec = if (isResizing) snap() else tween(220, easing = FastOutSlowInEasing),
+        animationSpec = if (isResizing || isRotating) snap()
+        else tween(220, easing = FastOutSlowInEasing),
         label = "windowWidth"
     )
     val currentHeight by animateDpAsState(
         targetValue = if (isMini) windowHeightDp / 2 else windowHeightDp,
-        animationSpec = if (isResizing) snap() else tween(220, easing = FastOutSlowInEasing),
+        animationSpec = if (isResizing || isRotating) snap()
+        else tween(220, easing = FastOutSlowInEasing),
         label = "windowHeight"
     )
 

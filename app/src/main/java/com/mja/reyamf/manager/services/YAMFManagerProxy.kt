@@ -187,4 +187,8 @@ object YAMFManagerProxy : IYAMFManager, DeathRecipient {
     override fun showKeyboard(displayId: Int) {
         service?.showKeyboard(displayId)
     }
+
+    override fun logLine(line: String) {
+        runCatching { service?.logLine(line) }
+    }
 }

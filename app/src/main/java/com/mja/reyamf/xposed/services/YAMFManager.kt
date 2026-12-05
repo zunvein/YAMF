@@ -1338,4 +1338,9 @@ object YAMFManager : IYAMFManager.Stub() {
                 Instances.inputManager.injectInputEvent(up, 0)
             }
         }
+
+    /** Window-process lines (that uid keeps no logcat on this ROM) go to the module log file. */
+    override fun logLine(line: String) {
+        log("reYAMF_Window", line)
+    }
 }

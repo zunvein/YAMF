@@ -80,4 +80,10 @@ interface IYAMFManager {
      * LOCAL and asks the input method service to show input for the display's focused window.
      */
     void showKeyboard(int displayId);
+
+    /**
+     * One line from the window process. This ROM keeps no logcat for the app uid, so the
+     * rotation path mirrors itself into the module's file log through this call.
+     */
+    oneway void logLine(String line);
 }
