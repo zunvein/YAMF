@@ -333,6 +333,33 @@ fun SettingScreen(
                 }
             }
 
+            SettingsSection(title = stringResource(R.string.corner_actions)) {
+                CornerActionDropdown(
+                    label = stringResource(R.string.corner_top_left),
+                    selected = config.cornerTopLeftAction,
+                    defaultLabel = R.string.corner_default_small,
+                    onSelect = viewModel::setCornerTopLeftAction
+                )
+                CornerActionDropdown(
+                    label = stringResource(R.string.corner_top_right),
+                    selected = config.cornerTopRightAction,
+                    defaultLabel = R.string.corner_default_small,
+                    onSelect = viewModel::setCornerTopRightAction
+                )
+                CornerActionDropdown(
+                    label = stringResource(R.string.corner_bottom_left),
+                    selected = config.cornerBottomLeftAction,
+                    defaultLabel = R.string.corner_default_fullscreen,
+                    onSelect = viewModel::setCornerBottomLeftAction
+                )
+                CornerActionDropdown(
+                    label = stringResource(R.string.corner_bottom_right),
+                    selected = config.cornerBottomRightAction,
+                    defaultLabel = R.string.corner_default_fullscreen,
+                    onSelect = viewModel::setCornerBottomRightAction
+                )
+            }
+
             SettingsSection(title = stringResource(R.string.settings)) {
                 SettingDropdown(
                     label = stringResource(R.string.launch_method),
@@ -501,6 +528,37 @@ private fun SettingDropdown(
             }
         }
     }
+}
+
+/**
+ * One corner's drop action. Index 0 is the built-in default for that corner (Small on top,
+ * Fullscreen at the bottom); the rest map 1:1 to WindowGeometry.ACTION_*.
+ */
+@Composable
+private fun CornerActionDropdown(
+    label: String,
+    selected: Int,
+    defaultLabel: Int,
+    onSelect: (Int) -> Unit
+) {
+    val options = listOf(
+        stringResource(defaultLabel),
+        stringResource(R.string.small_window),
+        stringResource(R.string.fullscreen),
+        stringResource(R.string.minimize),
+        stringResource(R.string.minimize_background),
+        stringResource(R.string.pin_on_top),
+        stringResource(R.string.show_keyboard),
+        stringResource(R.string.collapse),
+        stringResource(R.string.close),
+        stringResource(R.string.action_none)
+    )
+    SettingDropdown(
+        label = label,
+        options = options,
+        selectedIndex = selected.coerceIn(0, options.lastIndex),
+        onSelect = onSelect
+    )
 }
 
 enum class VirtualDisplayFlag(val label: String) {

@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mja.reyamf.R
+import com.mja.reyamf.manager.window.WindowGeometry
 
 /** Height of the window title bar. Kept small so the window stays mostly content. */
 private val TITLE_BAR_HEIGHT = 34.dp
@@ -79,6 +80,7 @@ fun AppWindowScreen(
     cornerRadiusDp: Dp,
     showTitleLabel: Boolean,
     isSnapArmed: Boolean,
+    snapAction: Int,
     isPinned: Boolean,
     onTogglePin: () -> Unit,
     onShowKeyboard: () -> Unit,
@@ -226,6 +228,7 @@ fun AppWindowScreen(
                                         taskLabel = taskLabel,
                                         showTitleLabel = showTitleLabel,
                                         isSnapArmed = isSnapArmed,
+                                        snapAction = snapAction,
                                         onBack = onBack,
                                         onMinimize = onMinimize,
                                         onMinimizeBackground = onMinimizeBackground,
@@ -315,6 +318,7 @@ private fun TitleBar(
     taskLabel: String,
     showTitleLabel: Boolean,
     isSnapArmed: Boolean,
+    snapAction: Int,
     onBack: () -> Unit,
     onMinimize: () -> Unit,
     onMinimizeBackground: () -> Unit,
@@ -359,16 +363,40 @@ private fun TitleBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (isSnapArmed) {
-                // Release preview: the finger is over a screen corner, so this becomes Small.
-                Icon(
-                    painter = painterResource(R.drawable.ic_picture_in_picture_alt_24),
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(Modifier.width(6.dp))
+                // Release preview: what dropping the window in this corner will do.
+                val previewIcon = when (snapAction) {
+                    WindowGeometry.ACTION_FULLSCREEN -> R.drawable.ic_maximize
+                    WindowGeometry.ACTION_MINIMIZE -> R.drawable.ic_minimize
+                    WindowGeometry.ACTION_BACKGROUND -> R.drawable.ic_background
+                    WindowGeometry.ACTION_PIN -> R.drawable.ic_pin
+                    WindowGeometry.ACTION_KEYBOARD -> R.drawable.ic_keyboard
+                    WindowGeometry.ACTION_COLLAPSE -> R.drawable.ic_collapse
+                    WindowGeometry.ACTION_CLOSE -> R.drawable.ic_close_24
+                    WindowGeometry.ACTION_NONE -> null
+                    else -> R.drawable.ic_picture_in_picture_alt_24
+                }
+                val previewLabel = when (snapAction) {
+                    WindowGeometry.ACTION_FULLSCREEN -> R.string.fullscreen
+                    WindowGeometry.ACTION_MINIMIZE -> R.string.minimize
+                    WindowGeometry.ACTION_BACKGROUND -> R.string.minimize_background
+                    WindowGeometry.ACTION_PIN -> R.string.pin_on_top
+                    WindowGeometry.ACTION_KEYBOARD -> R.string.show_keyboard
+                    WindowGeometry.ACTION_COLLAPSE -> R.string.collapse
+                    WindowGeometry.ACTION_CLOSE -> R.string.close
+                    WindowGeometry.ACTION_NONE -> R.string.action_none
+                    else -> R.string.small_window
+                }
+                if (previewIcon != null) {
+                    Icon(
+                        painter = painterResource(previewIcon),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(
-                    text = stringResource(R.string.small_window),
+                    text = stringResource(previewLabel),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )

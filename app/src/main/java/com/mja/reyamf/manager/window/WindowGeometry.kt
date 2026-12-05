@@ -12,6 +12,18 @@ object WindowGeometry {
     const val CORNER_BOTTOM_LEFT = 2
     const val CORNER_BOTTOM_RIGHT = 3
 
+    // What dropping the window in a corner does. 0 keeps that corner's default.
+    const val ACTION_DEFAULT = 0
+    const val ACTION_SMALL = 1
+    const val ACTION_FULLSCREEN = 2
+    const val ACTION_MINIMIZE = 3
+    const val ACTION_BACKGROUND = 4
+    const val ACTION_PIN = 5
+    const val ACTION_KEYBOARD = 6
+    const val ACTION_COLLAPSE = 7
+    const val ACTION_CLOSE = 8
+    const val ACTION_NONE = 9
+
     /**
      * Corner the finger is pointing at, or [CORNER_NONE]. The zone is a square at each screen
      * corner, capped at a third of the screen so the four zones can never overlap.
@@ -34,6 +46,19 @@ object WindowGeometry {
             left && bottom -> CORNER_BOTTOM_LEFT
             right && bottom -> CORNER_BOTTOM_RIGHT
             else -> CORNER_NONE
+        }
+    }
+
+    /**
+     * Action for a corner drop. Top corners shrink to Small (the original gesture); bottom
+     * corners take the app fullscreen, since the bottom zones kept arming by accident.
+     */
+    fun cornerAction(configured: Int, corner: Int): Int {
+        if (configured != ACTION_DEFAULT) return configured
+        return if (corner == CORNER_BOTTOM_LEFT || corner == CORNER_BOTTOM_RIGHT) {
+            ACTION_FULLSCREEN
+        } else {
+            ACTION_SMALL
         }
     }
 

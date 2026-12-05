@@ -123,6 +123,8 @@ class AppWindow(
     private var snapArmed by mutableStateOf(false)
     /** Corner the current drag points at, [WindowGeometry.CORNER_NONE] when it points nowhere. */
     private var snapCorner = WindowGeometry.CORNER_NONE
+    /** Action the armed corner runs on release, resolved from the per-corner config. */
+    private var snapAction by mutableIntStateOf(WindowGeometry.ACTION_SMALL)
     /** Corner to return to once the Small shrink animation has finished. */
     private var pendingCorner = WindowGeometry.CORNER_NONE
     /** Pinned windows stay above the other windows until they are unpinned. */
@@ -319,6 +321,7 @@ class AppWindow(
                         cornerRadiusDp = config.windowRoundedCorner.dp,
                         showTitleLabel = !config.hideTitleLabel,
                         isSnapArmed = snapArmed,
+                        snapAction = snapAction,
                         isPinned = isPinned,
                         onTogglePin = {
                             togglePin()
@@ -610,6 +613,19 @@ class AppWindow(
         return size
     }
 
+    /** Physical display size (nav bar and cutout included); corners are tested against this. */
+    @Suppress("DEPRECATION")
+    private fun realScreenSize(): Point {
+        val size = Point()
+        (context.getSystemService(DISPLAY_SERVICE) as? DisplayManager)
+            ?.getDisplay(Display.DEFAULT_DISPLAY)?.getRealSize(size)
+        if (size.x <= 0 || size.y <= 0) {
+            size.x = context.resources.displayMetrics.widthPixels
+            size.y = context.resources.displayMetrics.heightPixels
+        }
+        return size
+    }
+
     /**
      * This ROM keeps no logcat lines for the app uid (the buffer has zero of them), so the
      * rotation path also goes through the module's file log in system_server.
@@ -638,13 +654,27 @@ class AppWindow(
         val corner = if (isCollapsed || isMini || smallMode || isDestroyed) {
             WindowGeometry.CORNER_NONE
         } else {
+            // The finger moves in full-screen coordinates while the window is clamped to the
+            // app area. Testing against the app area made the bottom and right zones start
+            // 155 px early (nav bar + cutout), which is the "corner fires too soon" report.
             WindowGeometry.cornerTarget(
-                event.rawX, event.rawY, dragScreen.x, dragScreen.y, (CORNER_ZONE_DP.dpToPx()).toInt()
+                event.rawX, event.rawY, dragRealScreen.x, dragRealScreen.y, (CORNER_ZONE_DP.dpToPx()).toInt()
             )
         }
         if (corner != WindowGeometry.CORNER_NONE && !snapArmed) vibratePhone(context)
+        if (corner != WindowGeometry.CORNER_NONE) {
+            snapAction = WindowGeometry.cornerAction(cornerActionFor(corner), corner)
+        }
         snapArmed = corner != WindowGeometry.CORNER_NONE
         snapCorner = corner
+    }
+
+    private fun cornerActionFor(corner: Int): Int = when (corner) {
+        WindowGeometry.CORNER_TOP_LEFT -> config.cornerTopLeftAction
+        WindowGeometry.CORNER_TOP_RIGHT -> config.cornerTopRightAction
+        WindowGeometry.CORNER_BOTTOM_LEFT -> config.cornerBottomLeftAction
+        WindowGeometry.CORNER_BOTTOM_RIGHT -> config.cornerBottomRightAction
+        else -> WindowGeometry.ACTION_DEFAULT
     }
 
     private fun clearSnapArm() {
@@ -1149,8 +1179,8 @@ class AppWindow(
     private var downRawX = 0f
     private var downRawY = 0f
     private var isDraggingBar = false
-    /** Screen size sampled once per drag; the corner test must not query the display per move. */
-    private val dragScreen = Point()
+    /** Physical screen size; the finger reaches the real edges, the window only the app area. */
+    private val dragRealScreen = Point()
     /** True when this gesture started on the three-dot button, not the rest of the bar. */
     private var menuGesture = false
     private var xAnimation: FlingAnimation? = null
@@ -1173,7 +1203,8 @@ class AppWindow(
                 isDraggingBar = false
                 clearSnapArm()
                 val screen = screenSize()
-                dragScreen.set(screen.x, screen.y)
+                val real = realScreenSize()
+                dragRealScreen.set(real.x, real.y)
                 screenW = screen.x
                 screenH = screen.y
                 velocityTracker?.recycle()
@@ -1202,13 +1233,37 @@ class AppWindow(
                 if (isDraggingBar) {
                     isDraggingBar = false
                     val corner = snapCorner
+                    val action = snapAction
                     clearSnapArm()
                     if (corner != WindowGeometry.CORNER_NONE) {
-                        // Only the expanded window shrinks: a collapsed icon or a mini window
-                        // dropped in a corner keeps its size and just stays there.
-                        pendingCorner = corner
-                        snapToCorner(corner)
-                        enterSmall()
+                        when (action) {
+                            WindowGeometry.ACTION_SMALL -> {
+                                // Only the expanded window shrinks: a collapsed icon or a mini
+                                // window dropped in a corner keeps its size and just stays there.
+                                pendingCorner = corner
+                                snapToCorner(corner)
+                                enterSmall()
+                            }
+                            WindowGeometry.ACTION_FULLSCREEN -> {
+                                YAMFManagerProxy.moveToFullscreen(displayId)
+                                performClose()
+                            }
+                            WindowGeometry.ACTION_MINIMIZE -> hideWindow()
+                            WindowGeometry.ACTION_BACKGROUND -> backgroundWindow()
+                            WindowGeometry.ACTION_PIN -> togglePin()
+                            WindowGeometry.ACTION_KEYBOARD ->
+                                YAMFManagerProxy.showKeyboard(displayId)
+                            WindowGeometry.ACTION_COLLAPSE -> {
+                                collapsedWindowX = params.x
+                                collapsedWindowY = params.y
+                                isCollapsed = true
+                                updateWindowLayoutSize()
+                                placeCollapsedIcon()
+                            }
+                            WindowGeometry.ACTION_CLOSE -> performClose()
+                            // ACTION_NONE (and any unknown value): leave it where it landed.
+                            else -> Unit
+                        }
                     } else if (isCollapsed) {
                         // The icon lives on a screen side, never in the middle.
                         snapCollapsedIcon()

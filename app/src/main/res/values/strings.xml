@@ -90,4 +90,12 @@
     <string name="hide_title_label">Hide app title</string>
     <string name="close">Close</string>
     <string name="redirect_intent_to_freeform">Redirect App Intents to Freeform</string>
+    <string name="corner_actions">Corner drop actions</string>
+    <string name="corner_top_left">Top left corner</string>
+    <string name="corner_top_right">Top right corner</string>
+    <string name="corner_bottom_left">Bottom left corner</string>
+    <string name="corner_bottom_right">Bottom right corner</string>
+    <string name="corner_default_small">Default (Small)</string>
+    <string name="corner_default_fullscreen">Default (Fullscreen)</string>
+    <string name="action_none">Nothing</string>
 </resources>

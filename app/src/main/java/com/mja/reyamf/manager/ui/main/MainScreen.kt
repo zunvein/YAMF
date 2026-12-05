@@ -502,7 +502,7 @@ private fun SidebarCard(
                         }
                         Slider(
                             value = dockOffset.toFloat(),
-                            onValueChange = { dockOffset = (it / 25f).toInt() * 25 },
+                            onValueChange = { dockOffset = it.toInt() },
                             onValueChangeFinished = {
                                 viewModel.setSidebarDockOffset(dockOffset)
                             },

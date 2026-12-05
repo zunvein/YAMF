@@ -42,6 +42,14 @@ data class Config(
     var landscapeWindowPlacement: Int = 3,
     /** Minimum distance from the landscape screen edge, in dp. */
     var landscapeEdgeMargin: Int = 8,
+    /**
+     * Corner drop actions, one per corner; 0 = default (top corners Small, bottom corners
+     * Fullscreen). Values match WindowGeometry.ACTION_*.
+     */
+    var cornerTopLeftAction: Int = 0,
+    var cornerTopRightAction: Int = 0,
+    var cornerBottomLeftAction: Int = 0,
+    var cornerBottomRightAction: Int = 0,
     var hookLauncher: HookLauncher = HookLauncher(),
     var showForceShowIME: Boolean = false,
     var portraitY: Int = 0,

@@ -66,6 +66,18 @@ class SettingViewModel @Inject constructor(
     fun setLandscapeEdgeMargin(dp: Int) =
         updateConfig { it.copy(landscapeEdgeMargin = dp) }
 
+    fun setCornerTopLeftAction(action: Int) =
+        updateConfig { it.copy(cornerTopLeftAction = action) }
+
+    fun setCornerTopRightAction(action: Int) =
+        updateConfig { it.copy(cornerTopRightAction = action) }
+
+    fun setCornerBottomLeftAction(action: Int) =
+        updateConfig { it.copy(cornerBottomLeftAction = action) }
+
+    fun setCornerBottomRightAction(action: Int) =
+        updateConfig { it.copy(cornerBottomRightAction = action) }
+
     fun setReduceDpi(dpi: Int) = updateConfig { it.copy(reduceDPI = dpi) }
 
     fun setLaunchMethod(index: Int) = updateConfig { it.copy(windowfy = index) }
