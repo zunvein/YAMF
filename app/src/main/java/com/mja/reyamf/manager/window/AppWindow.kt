@@ -833,7 +833,6 @@ class AppWindow(
 
     private fun moveToTop() {
         isTop = true
-        scheduleBringViewsToFront()
         YAMFManagerProxy.windowMovedToTop(displayId)
         // Pinned windows stay above everything that is not pinned.
         WindowService.raisePinnedWindows(displayId)
@@ -875,11 +874,11 @@ class AppWindow(
     }
 
     fun onTopDisplayChanged(topDisplayId: Int) {
-        val wasTop = isTop
         isTop = (topDisplayId == displayId)
-        if (!wasTop && isTop) {
-            scheduleBringViewsToFront()
-        }
+        // Do not re-add the window here. Every re-add on this ROM is a chance to leave the view
+        // registered in WindowManagerGlobal but never laid out again (dumpsys: mRelayoutCalled=false,
+        // mHasSurface=false), which is the invisible-but-touchable window. The top flag only feeds
+        // the bar's visual state.
     }
 
     /**
@@ -1516,9 +1515,10 @@ class AppWindow(
                                     applyOrientationSize(place = rotatedWhileCollapsed)
                                 }
                                 // Every window is its own overlay and only changes z-order by
-                                // being re-added. Without this the expanded window stays under
-                                // whatever the user opened last: present, touchable, invisible.
-                                bringViewsToFront()
+                                // being re-added. That re-add is exactly what leaves a window
+                                // registered but never laid out (mRelayoutCalled=false,
+                                // mHasSurface=false): present, eating every tap, invisible. The
+                                // window is already attached here, so expand only resizes it.
                                 lastClickTime = 0L
                             }
                             smallMode -> {
