@@ -896,6 +896,9 @@ class AppWindow(
         params.alpha = 1f
         params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         runCatching { windowManager.updateViewLayout(composeView, params) }
+        // A restored window must also come to the front; otherwise it stays under the window
+        // the user opened last and looks invisible.
+        bringViewsToFront()
     }
 
     /**
@@ -1448,6 +1451,10 @@ class AppWindow(
                                 } else {
                                     applyOrientationSize(place = rotatedWhileCollapsed)
                                 }
+                                // Every window is its own overlay and only changes z-order by
+                                // being re-added. Without this the expanded window stays under
+                                // whatever the user opened last: present, touchable, invisible.
+                                bringViewsToFront()
                                 lastClickTime = 0L
                             }
                             smallMode -> {
