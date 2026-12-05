@@ -53,6 +53,14 @@ class WindowService : LifecycleService() {
             }
         }
 
+        /** Screen y ranges of the collapsed icons on [onRight], excluding [exceptDisplayId]. */
+        fun collapsedIconRanges(exceptDisplayId: Int, onRight: Boolean): List<IntRange> {
+            val service = instance ?: return emptyList()
+            return service.activeWindows.values
+                .filter { it.displayId != exceptDisplayId }
+                .mapNotNull { it.collapsedIconRange(onRight) }
+        }
+
         /**
          * Puts every pinned window back on top. A window is its own overlay and only changes
          * its z-order by being re-added, so a pinned window has to be re-raised every time

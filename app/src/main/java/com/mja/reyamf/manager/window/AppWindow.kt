@@ -358,6 +358,7 @@ class AppWindow(
                             collapsedWindowX = params.x
                             collapsedWindowY = params.y
                             collapsedOrientation = orientation
+                            wlog("collapse[$displayId]: x=${params.x} y=${params.y} hidden=$isHidden")
                             isCollapsed = true
                             updateWindowLayoutSize()
                             placeCollapsedIcon()
@@ -1030,6 +1031,48 @@ class AppWindow(
     /** The collapsed icon is a 42dp box plus a 2dp border and 2dp padding on each side. */
     private val collapsedIconPx: Int get() = 46.dpToPx().toInt()
 
+    /** Height of the collapsed icon's window; the measured view is exact once it exists. */
+    private val collapsedIconHeightPx: Int
+        get() = if (::composeView.isInitialized && composeView.height > 0) {
+            composeView.height
+        } else {
+            collapsedIconPx
+        }
+
+    /**
+     * Screen-space y range of this window's collapsed icon, or null when it is not collapsed
+     * or sits on the other side. WindowService uses it to keep two icons from stacking.
+     */
+    fun collapsedIconRange(onRight: Boolean): IntRange? {
+        if (!isCollapsed || isDestroyed) return null
+        if ((params.x > 0) != onRight) return null
+        val height = collapsedIconHeightPx
+        val top = screenH / 2 + params.y - height / 2
+        return top..(top + height)
+    }
+
+    /**
+     * Two windows collapsed from the same default spot would put their icons exactly on top of
+     * each other: the lower icon is invisible and every tap lands on the upper window. Walk
+     * down (and wrap to the top) until the icon no longer overlaps another one on this side.
+     */
+    private fun freeIconY(start: Int, onRight: Boolean, vertical: Int): Int {
+        val taken = WindowService.collapsedIconRanges(displayId, onRight)
+        if (taken.isEmpty()) return start
+        val height = collapsedIconHeightPx
+        val step = height + 8.dpToPx().toInt()
+        val maxSteps = ((2 * vertical) / step).coerceAtLeast(1) + 2
+        var y = start
+        repeat(maxSteps) {
+            val top = screenH / 2 + y - height / 2
+            val range = top..(top + height)
+            if (taken.none { it.first <= range.last && it.last >= range.first }) return y
+            y += step
+            if (y > vertical) y = -vertical
+        }
+        return start
+    }
+
     /**
      * Range (centre-relative) that keeps the 46dp icon inside the screen. It cannot use
      * [horizontalRange]: that one measures the compose view, and when the icon is placed the
@@ -1052,11 +1095,17 @@ class AppWindow(
     private fun placeCollapsedIcon() {
         val right = if (hasIconPosition) iconOnRight else params.x > 0
         val vertical = iconRangeY()
+        val y = freeIconY(
+            (if (hasIconPosition) iconY else params.y).coerceIn(-vertical, vertical),
+            right,
+            vertical
+        )
         params.x = if (right) iconRangeX() else -iconRangeX()
-        params.y = (if (hasIconPosition) iconY else params.y).coerceIn(-vertical, vertical)
+        params.y = y
         iconOnRight = right
         iconY = params.y
         hasIconPosition = true
+        wlog("icon[$displayId]: x=${params.x} y=${params.y} right=$right")
         runCatching { windowManager.updateViewLayout(composeView, params) }
     }
 
@@ -1310,6 +1359,7 @@ class AppWindow(
                                 collapsedWindowX = dragStartX
                                 collapsedWindowY = dragStartY
                                 collapsedOrientation = orientation
+                                wlog("collapse[$displayId]: corner=$corner x=${params.x} y=${params.y} hidden=$isHidden")
                                 isCollapsed = true
                                 updateWindowLayoutSize()
                                 placeCollapsedIcon()
@@ -1342,6 +1392,10 @@ class AppWindow(
                                 // phone that rotated while collapsed leaves the window with
                                 // the old shape and the virtual display with the old size.
                                 val rotatedWhileCollapsed = orientation != collapsedOrientation
+                                wlog(
+                                    "expand[$displayId]: rotated=$rotatedWhileCollapsed " +
+                                        "hidden=$isHidden x=${params.x} y=${params.y}"
+                                )
                                 isCollapsed = false
                                 if (!rotatedWhileCollapsed) {
                                     // The icon is its own handle: un-collapsing returns to the
