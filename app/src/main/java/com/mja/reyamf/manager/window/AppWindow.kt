@@ -792,30 +792,34 @@ class AppWindow(
 
     private fun reorderWindow() {
         if (isDestroyed || !::composeView.isInitialized) return
-        runCatching {
-            isReordering = true
-            try {
-                // A window whose first addView failed is not attached; re-adding it here is the
-                // only way back (and the caller is an explicit "show me").
-                if (composeView.isAttachedToWindow) windowManager.removeViewImmediate(composeView)
-                windowManager.addView(composeView, params)
-                val textureView = surfaceView as? TextureView
-                val preserved = savedSurfaceTexture
-                if (textureView != null && preserved != null && textureView.surfaceTexture == null) {
-                    runCatching { textureView.setSurfaceTexture(preserved) }
-                    savedSurfaceTexture = null
-                }
-            } finally {
-                isReordering = false
+        isReordering = true
+        try {
+            // Never gate the remove on isAttachedToWindow. A view whose teardown was interrupted
+            // is detached but still registered in WindowManagerGlobal; the old guard skipped the
+            // remove, every addView after that threw "has already been added", and the window
+            // could never be shown again for the rest of the process' life.
+            runCatching { windowManager.removeViewImmediate(composeView) }
+            val added = runCatching { windowManager.addView(composeView, params) }
+            if (added.isFailure) {
+                wlog("front[$displayId]: add failed ${added.exceptionOrNull()?.message}")
+                runCatching { windowManager.removeViewImmediate(composeView) }
+                runCatching { windowManager.addView(composeView, params) }
+                    .onFailure { wlog("front[$displayId]: retry failed ${it.message}") }
             }
-            SidebarService.bringToFront()
-            wlog(
-                "front[$displayId]: w=${params.width} attached=${composeView.isAttachedToWindow} " +
-                    "shown=${composeView.isShown}"
-            )
-        }.onFailure {
-            wlog("front[$displayId]: re-add FAILED ${it.message}")
+            val textureView = surfaceView as? TextureView
+            val preserved = savedSurfaceTexture
+            if (textureView != null && preserved != null && textureView.surfaceTexture == null) {
+                runCatching { textureView.setSurfaceTexture(preserved) }
+                savedSurfaceTexture = null
+            }
+        } finally {
+            isReordering = false
         }
+        runCatching { SidebarService.bringToFront() }
+        wlog(
+            "front[$displayId]: w=${params.width} attached=${composeView.isAttachedToWindow} " +
+                "shown=${composeView.isShown}"
+        )
         // A re-added window that never got a relayout draws nothing while still taking taps.
         // Asking for one more layout is free when the window is healthy and is the only way back
         // when it is not.
@@ -1236,20 +1240,27 @@ class AppWindow(
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-        if (!isMini && !isCollapsed) {
-            newDpi = dpiFor(width, height)
-            YAMFManagerProxy.resizeVirtualDisplay(displayId, width, height, newDpi)
-            surface.setDefaultBufferSize(width, height)
-            halfWidth = width % 2
-            halfHeight = height % 2
-        } else {
-            newDpi = dpiFor(width * 2 + halfWidth, height * 2 + halfHeight)
-            YAMFManagerProxy.resizeVirtualDisplay(displayId, width * 2 + halfWidth, height * 2 + halfHeight, newDpi)
-            surface.setDefaultBufferSize(width * 2 + halfWidth, height * 2 + halfHeight)
-        }
-        windowSurface?.release()
-        windowSurface = Surface(surface)
-        YAMFManagerProxy.setWindowSurface(displayId, windowSurface)
+        // This runs inside the framework's attach/detach path. Anything that escapes here aborts
+        // ViewRootImpl.doDie() before WindowManagerGlobal.doRemoveView(), and the view stays
+        // registered forever: every later addView throws "has already been added", so the window
+        // is left in WindowManager but never laid out (mRelayoutCalled=false, mHasSurface=false).
+        // That is the invisible window that still eats every tap over its area.
+        runCatching {
+            if (!isMini && !isCollapsed) {
+                newDpi = dpiFor(width, height)
+                YAMFManagerProxy.resizeVirtualDisplay(displayId, width, height, newDpi)
+                surface.setDefaultBufferSize(width, height)
+                halfWidth = width % 2
+                halfHeight = height % 2
+            } else {
+                newDpi = dpiFor(width * 2 + halfWidth, height * 2 + halfHeight)
+                YAMFManagerProxy.resizeVirtualDisplay(displayId, width * 2 + halfWidth, height * 2 + halfHeight, newDpi)
+                surface.setDefaultBufferSize(width * 2 + halfWidth, height * 2 + halfHeight)
+            }
+            releaseWindowSurface()
+            windowSurface = Surface(surface)
+            YAMFManagerProxy.setWindowSurface(displayId, windowSurface)
+        }.onFailure { wlog("surf[$displayId]: available failed ${it.message}") }
     }
 
     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
@@ -1268,11 +1279,19 @@ class AppWindow(
             savedSurfaceTexture = surface
             return false
         }
-        YAMFManagerProxy.setWindowSurface(displayId, null)
-        windowSurface?.release()
-        windowSurface = null
-        savedSurfaceTexture = null
+        // See onSurfaceTextureAvailable: a throw here poisons WindowManagerGlobal for good.
+        runCatching {
+            YAMFManagerProxy.setWindowSurface(displayId, null)
+            releaseWindowSurface()
+            savedSurfaceTexture = null
+        }.onFailure { wlog("surf[$displayId]: destroyed failed ${it.message}") }
         return true
+    }
+
+    /** Surface.release() throws when the surface is already gone; that must never escape. */
+    private fun releaseWindowSurface() {
+        runCatching { windowSurface?.release() }
+        windowSurface = null
     }
 
     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
@@ -1319,7 +1338,8 @@ class AppWindow(
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
-        YAMFManagerProxy.setWindowSurface(displayId, holder.surface)
+        runCatching { YAMFManagerProxy.setWindowSurface(displayId, holder.surface) }
+            .onFailure { wlog("surf[$displayId]: created failed ${it.message}") }
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -1330,7 +1350,8 @@ class AppWindow(
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         if (isReordering) return
-        YAMFManagerProxy.setWindowSurface(displayId, null)
+        runCatching { YAMFManagerProxy.setWindowSurface(displayId, null) }
+            .onFailure { wlog("surf[$displayId]: surfaceDestroyed failed ${it.message}") }
     }
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
