@@ -208,6 +208,9 @@ class AppWindow(
             doInit()
         }.onFailure { e ->
             Log.e(TAG, "Failed to create new window view", e)
+            // The module log is the only channel on this ROM; without this the failure is
+            // invisible and the window object keeps running with no view attached.
+            wlog("init[$displayId]: FAILED ${e.message}")
             TipUtil.showToast("Failed to create new window view")
         }
     }
@@ -413,6 +416,7 @@ class AppWindow(
 
         params.width = computeTargetWindowWidthPx()
         windowManager.addView(composeView, params)
+        wlog("attach[$displayId]: added w=${params.width} h=${params.height}")
         // Safety net: whatever changed the view's size (rotation, Small, a resize), the window is
         // put back inside the screen as soon as the new size is laid out. Without this the clamp
         // only ran on rotate() and on a drag, so a size change could leave the window off screen.
@@ -765,11 +769,13 @@ class AppWindow(
     }
 
     private fun bringViewsToFront() {
-        if (isDestroyed) return
+        if (isDestroyed || !::composeView.isInitialized) return
         runCatching {
             isReordering = true
             try {
-                windowManager.removeViewImmediate(composeView)
+                // A window whose first addView failed is not attached; re-adding it here is the
+                // only way back (and the caller is an explicit "show me").
+                if (composeView.isAttachedToWindow) windowManager.removeViewImmediate(composeView)
                 windowManager.addView(composeView, params)
                 val textureView = surfaceView as? TextureView
                 val preserved = savedSurfaceTexture
