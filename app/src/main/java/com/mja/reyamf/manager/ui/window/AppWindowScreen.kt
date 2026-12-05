@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -120,18 +119,30 @@ fun AppWindowScreen(
         label = "windowAlpha"
     )
 
-    val currentWidth by animateDpAsState(
+    val animatedWidth by animateDpAsState(
         targetValue = if (isMini) windowWidthDp / 2 else windowWidthDp,
-        animationSpec = if (isResizing || isRotating) snap()
-        else tween(220, easing = FastOutSlowInEasing),
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
         label = "windowWidth"
     )
-    val currentHeight by animateDpAsState(
+    val animatedHeight by animateDpAsState(
         targetValue = if (isMini) windowHeightDp / 2 else windowHeightDp,
-        animationSpec = if (isResizing || isRotating) snap()
-        else tween(220, easing = FastOutSlowInEasing),
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
         label = "windowHeight"
     )
+    // A rotation is a hard cut, never a tween: animating the size made the window pass through
+    // "old width + new height" frames and resize the virtual display on every one of them, which
+    // on this phone looked like a fat, half-off window for seconds. Same while a finger is on the
+    // resize handle. The tween is only for Small and the opening animation.
+    val currentWidth = if (isRotating || isResizing) {
+        if (isMini) windowWidthDp / 2 else windowWidthDp
+    } else {
+        animatedWidth
+    }
+    val currentHeight = if (isRotating || isResizing) {
+        if (isMini) windowHeightDp / 2 else windowHeightDp
+    } else {
+        animatedHeight
+    }
 
     // A pinned or snap-armed window marks itself, so the state is readable at a glance.
     val frameColor = if (isPinned || isSnapArmed) MaterialTheme.colorScheme.primary

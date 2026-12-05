@@ -1,14 +1,17 @@
 package com.mja.reyamf.manager.window
 
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.Display
+import android.view.Surface
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.mja.reyamf.manager.services.YAMFManagerProxy
@@ -75,6 +78,29 @@ class WindowService : LifecycleService() {
     private var isRegistered = false
     @Volatile
     private var isServiceDestroyed = false
+
+    /**
+     * Second rotation trigger. The default display's DisplayListener did not fire on every
+     * portrait→landscape flip on the test phone, so a window kept its portrait size in
+     * landscape. Every process gets onConfigurationChanged for a rotation, so this catches it.
+     */
+    private val configCallbacks = object : ComponentCallbacks {
+        override fun onConfigurationChanged(newConfig: Configuration) {
+            if (isServiceDestroyed) return
+            // Use the configuration that came with the callback: the Display object can still
+            // report the old rotation at this point, which is why a flip was silently skipped.
+            val rotation = if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                Surface.ROTATION_90
+            } else {
+                Surface.ROTATION_0
+            }
+            lifecycleScope.launch(Dispatchers.Main) {
+                activeWindows.values.forEach { it.rotate(rotation) }
+            }
+        }
+
+        override fun onLowMemory() {}
+    }
 
     private val serviceConnectedListener: () -> Unit = {
         if (!isRegistered && !isServiceDestroyed && YAMFManagerProxy.asBinder() != null) {
@@ -165,6 +191,8 @@ class WindowService : LifecycleService() {
         runCatching {
             displayManager.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
         }.onFailure { Log.w(TAG, "display listener failed", it) }
+        runCatching { application.registerComponentCallbacks(configCallbacks) }
+            .onFailure { Log.w(TAG, "config callback failed", it) }
         runCatching {
             registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
         }.onFailure { Log.w(TAG, "screen off receiver failed", it) }
@@ -182,6 +210,7 @@ class WindowService : LifecycleService() {
         isServiceDestroyed = true
         if (instance === this) instance = null
         runCatching { displayManager.unregisterDisplayListener(displayListener) }
+        runCatching { application.unregisterComponentCallbacks(configCallbacks) }
         runCatching { unregisterReceiver(screenOffReceiver) }
         YAMFManagerProxy.removeServiceConnectedListener(serviceConnectedListener)
         runCatching {

@@ -206,6 +206,8 @@ class AppWindow(
      * flip into a several-second fat window.
      */
     private var rotationSettling by mutableStateOf(false)
+    /** Last rotation whose "already in this orientation" outcome was logged (touches re-check). */
+    private var loggedRotation = -1
     private var windowSurface: Surface? = null
     private var savedSurfaceTexture: SurfaceTexture? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
@@ -408,6 +410,10 @@ class AppWindow(
                             rememberSizeForOrientation()
                             updateWindowLayoutSize()
                             applyVirtualDisplaySize()
+                            // The layout listener skips the resize gesture, so the last size can
+                            // still be hanging off the screen when the finger lifts.
+                            clampToScreen()
+                            runCatching { windowManager.updateViewLayout(composeView, params) }
                         },
                         onBarTouch = { event ->
                             handleBarTouch(event)
@@ -421,6 +427,19 @@ class AppWindow(
 
         params.width = computeTargetWindowWidthPx()
         windowManager.addView(composeView, params)
+        // Safety net: whatever changed the view's size (rotation, Small, a resize), the window is
+        // put back inside the screen as soon as the new size is laid out. Without this the clamp
+        // only ran on rotate() and on a drag, so a size change could leave the window off screen.
+        composeView.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (isDestroyed || isCollapsed || isMini || isResizingLayout) return@addOnLayoutChangeListener
+            val sameSize = (right - left == oldRight - oldLeft) && (bottom - top == oldBottom - oldTop)
+            if (sameSize) return@addOnLayoutChangeListener
+            composeView.post {
+                if (!isDestroyed && clampToScreen()) {
+                    runCatching { windowManager.updateViewLayout(composeView, params) }
+                }
+            }
+        }
         // A pinned window that already exists must stay above this new one.
         WindowService.raisePinnedWindows(displayId)
         SidebarService.bringToFront()
@@ -900,6 +919,17 @@ class AppWindow(
     }
 
     /**
+     * The phone's rotation as this process sees it. The Display object can still report the old
+     * rotation for a moment after a flip, which made a portrait→landscape flip get skipped.
+     */
+    private fun currentPhoneRotation(): Int =
+        if (context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            Surface.ROTATION_90
+        } else {
+            Surface.ROTATION_0
+        }
+
+    /**
      * Arms the corner snap while the finger sits in a screen corner. Only the expanded window
      * may shrink: a collapsed icon or a mini window dragged into a corner stays what it is.
      */
@@ -1087,6 +1117,8 @@ class AppWindow(
         if (!isHidden || isDestroyed) return
         isHidden = false
         YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_VISIBLE)
+        // The phone may have rotated while this window was hidden; catch up before revealing it.
+        rotate(currentPhoneRotation())
         // A window hidden in landscape can land half off the portrait screen.
         clampToScreen()
         params.alpha = 1f
@@ -1106,7 +1138,15 @@ class AppWindow(
         // The default display reports a change for every configuration change, including the IME
         // opening for the sidebar search. Bail out before touching Small, otherwise the window
         // jumps back to full size every time the keyboard appears.
-        if (newOrientation == orientation) return
+        if (newOrientation == orientation) {
+            if (loggedRotation != rotation) {
+                loggedRotation = rotation
+                wlog("rotate[$displayId]: skip rotation=$rotation current=$orientation")
+            }
+            return
+        }
+        loggedRotation = rotation
+        wlog("rotate[$displayId]: call rotation=$rotation current=$orientation")
         // Small is a zoom of the size the window had; leave it before swapping orientations so
         // the stored size is the normal one, not the shrunken one.
         if (smallMode) exitSmall()
@@ -1118,7 +1158,7 @@ class AppWindow(
             // running the window size and landscape placement logic below.
             placeCollapsedIcon()
             wlog(
-                "rotate: icon ->$newOrientation x=${params.x} y=${params.y} " +
+                "rotate[$displayId]: icon ->$newOrientation x=${params.x} y=${params.y} " +
                     "screen=${screenW}x$screenH"
             )
             return
@@ -1150,7 +1190,7 @@ class AppWindow(
         runCatching { windowManager.updateViewLayout(composeView, params) }
         applyVirtualDisplaySize()
         wlog(
-            "rotate: ->$newOrientation size=${clampedW.toInt()}x${clampedH.toInt()} " +
+            "rotate[$displayId]: ->$newOrientation size=${clampedW.toInt()}x${clampedH.toInt()} " +
                 "x=${params.x} y=${params.y} screen=${screenW}x$screenH"
         )
 
@@ -1259,15 +1299,16 @@ class AppWindow(
     }
 
     /** Keep the whole window on screen; restore and rotation can leave it half off. */
-    private fun clampToScreen() {
-        if (!::composeView.isInitialized) return
+    private fun clampToScreen(): Boolean {
+        if (!::composeView.isInitialized) return false
         val hRange = horizontalRange()
         val vRange = verticalRange()
         val newX = params.x.coerceIn(-hRange, hRange)
         val newY = params.y.coerceIn(-vRange, vRange)
-        if (newX != params.x || newY != params.y) {
+        val moved = newX != params.x || newY != params.y
+        if (moved) {
             wlog(
-                "clampToScreen: (${params.x},${params.y})->($newX,$newY) " +
+                "clampToScreen[$displayId]: (${params.x},${params.y})->($newX,$newY) " +
                     "range=${hRange}x$vRange size=${rangeWidthPx()}x${rangeHeightPx()} " +
                     "screen=${screenW}x$screenH settling=$rotationSettling"
             )
@@ -1275,6 +1316,7 @@ class AppWindow(
         params.x = newX
         params.y = newY
         if (isCollapsed) rememberIconPosition()
+        return moved
     }
 
     /**
@@ -1419,6 +1461,9 @@ class AppWindow(
             MotionEvent.ACTION_DOWN -> {
                 xAnimation?.cancel()
                 yAnimation?.cancel()
+                // A rotation that landed while the process was asleep must not leave the window
+                // in the old orientation; the first touch is the cheapest place to notice it.
+                rotate(currentPhoneRotation())
                 dragStartX = params.x
                 dragStartY = params.y
                 downRawX = event.rawX
