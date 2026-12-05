@@ -87,9 +87,10 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   landscape it is 1445x720 while the display is 1600x720 (camera cutout 80 px + nav bar 75 px).
   Placing an overlay from it leaves a gap after the notch. Use `Display.getRealSize()` for
   anything that has to sit flush with the physical edge.
-- A WRAP_CONTENT overlay is re-fitted by the IME unless it opts out: the edge pill needs
-  `fitInsetsTypes = 0` + `SOFT_INPUT_ADJUST_NOTHING`, otherwise it jumps when the keyboard
-  opens and the drag no longer matches `params.y`.
+- A WRAP_CONTENT overlay is re-fitted by the system bars unless it opts out: the edge pill
+  needs `fitInsetsTypes = 0` + `SOFT_INPUT_ADJUST_NOTHING`, otherwise it jumps when the
+  keyboard opens and the drag no longer matches `params.y`. The app window needs the same:
+  pulling the notification shade down changed the insets and visibly stretched the window.
 - The Transsion power saver force-stops apps from inside system_server even when they are
   foreground (`dumpsys activity exit-info <pkg>`: FORCE STOP, importance 100). Two victims: the
   app in a virtual display (the window is left showing the display's home task, i.e. the

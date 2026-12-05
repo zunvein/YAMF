@@ -265,6 +265,13 @@ class AppWindow(
         }
 
         params.apply {
+            // Overlay windows must not be re-fitted when the system bars change: pulling the
+            // notification shade down changed the insets and the window visibly stretched.
+            // The edge pill already opts out; the window needs the same.
+            fitInsetsTypes = 0
+            layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
             // Gravity stays CENTER; landscape placement below sets params.x as an offset.
             gravity = Gravity.CENTER
             x = 0
