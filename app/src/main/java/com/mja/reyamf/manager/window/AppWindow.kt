@@ -470,30 +470,32 @@ class AppWindow(
         if (isDestroyed) return
         isDestroyed = true
         Log.d(TAG, "onDestroy: displayId=$displayId")
+        // Remove the overlay first: a window that survives a failed close stays on screen
+        // invisible but still touchable, so it swallows every tap over its area.
+        runCatching { windowManager.removeViewImmediate(composeView) }
         WindowService.noteWindowShown(displayId)
-
-        sizeAnimationJob?.cancel()
-        sizeAnimationJob = null
-        xAnimation?.cancel()
-        yAnimation?.cancel()
-        velocityTracker?.recycle()
-        velocityTracker = null
-        injectionJob?.cancel()
-        injectionChannel.close()
-
-        runCatching { context.unregisterReceiver(broadcastReceiver) }
-        runCatching { windowManager.removeView(composeView) }
-        YAMFManagerProxy.destroyWindow(displayId)
-        lifecycleOwner?.destroy()
-        lifecycleOwner = null
-        recomposeJob?.cancel()
-        recomposeJob = null
-        windowRecomposer?.cancel()
-        windowRecomposer = null
-        windowSurface?.release()
-        windowSurface = null
-        savedSurfaceTexture?.release()
-        savedSurfaceTexture = null
+        runCatching {
+            sizeAnimationJob?.cancel()
+            sizeAnimationJob = null
+            xAnimation?.cancel()
+            yAnimation?.cancel()
+            velocityTracker?.recycle()
+            velocityTracker = null
+            injectionJob?.cancel()
+            injectionChannel.close()
+            context.unregisterReceiver(broadcastReceiver)
+            YAMFManagerProxy.destroyWindow(displayId)
+            lifecycleOwner?.destroy()
+            lifecycleOwner = null
+            recomposeJob?.cancel()
+            recomposeJob = null
+            windowRecomposer?.cancel()
+            windowRecomposer = null
+            windowSurface?.release()
+            windowSurface = null
+            savedSurfaceTexture?.release()
+            savedSurfaceTexture = null
+        }
         onDestroyCallback(displayId)
     }
 
@@ -1397,6 +1399,13 @@ class AppWindow(
                                         "hidden=$isHidden x=${params.x} y=${params.y}"
                                 )
                                 isCollapsed = false
+                                // The icon tap is an explicit "show me": a window left mid-close
+                                // or hidden must come back visible and touchable. Without this
+                                // the expanded window can sit invisible while still eating taps.
+                                isClosing = false
+                                params.alpha = 1f
+                                params.flags = params.flags and
+                                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
                                 if (!rotatedWhileCollapsed) {
                                     // The icon is its own handle: un-collapsing returns to the
                                     // offset the window had before it was collapsed.
