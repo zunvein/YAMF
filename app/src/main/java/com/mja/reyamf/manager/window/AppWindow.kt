@@ -682,6 +682,18 @@ class AppWindow(
         snapCorner = WindowGeometry.CORNER_NONE
     }
 
+    /**
+     * A corner drop that hides the window is a command, not a new home for it. Put the params
+     * back where the drag started so the pill or the collapsed icon brings the window back to
+     * its old spot instead of the corner the drag only passed through.
+     */
+    private fun restorePreDragPosition() {
+        if (params.x == dragStartX && params.y == dragStartY) return
+        params.x = dragStartX
+        params.y = dragStartY
+        runCatching { windowManager.updateViewLayout(composeView, params) }
+    }
+
     /** Puts the window flush in [corner] and remembers it for after the Small shrink. */
     private fun snapToCorner(corner: Int) {
         val maxX = horizontalRange()
@@ -1248,14 +1260,22 @@ class AppWindow(
                                 YAMFManagerProxy.moveToFullscreen(displayId)
                                 performClose()
                             }
-                            WindowGeometry.ACTION_MINIMIZE -> hideWindow()
-                            WindowGeometry.ACTION_BACKGROUND -> backgroundWindow()
+                            WindowGeometry.ACTION_MINIMIZE -> {
+                                hideWindow()
+                                restorePreDragPosition()
+                            }
+                            WindowGeometry.ACTION_BACKGROUND -> {
+                                backgroundWindow()
+                                restorePreDragPosition()
+                            }
                             WindowGeometry.ACTION_PIN -> togglePin()
                             WindowGeometry.ACTION_KEYBOARD ->
                                 YAMFManagerProxy.showKeyboard(displayId)
                             WindowGeometry.ACTION_COLLAPSE -> {
-                                collapsedWindowX = params.x
-                                collapsedWindowY = params.y
+                                // Same rule: the corner was the trigger, not the destination, so
+                                // un-collapsing goes back to where the drag started.
+                                collapsedWindowX = dragStartX
+                                collapsedWindowY = dragStartY
                                 isCollapsed = true
                                 updateWindowLayoutSize()
                                 placeCollapsedIcon()
