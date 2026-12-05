@@ -89,6 +89,9 @@ class AppWindow(
         private const val MIN_DPI = 96
         /** Square at each screen corner (dp) where a dropped window turns Small. */
         private const val CORNER_ZONE_DP = 72f
+        /** A stored window size below these is a broken state, not a user choice. */
+        private const val MIN_WINDOW_WIDTH_DP = 120f
+        private const val MIN_WINDOW_HEIGHT_DP = 160f
         /** Height of the window's title bar, matching TITLE_BAR_HEIGHT in AppWindowScreen. */
         private const val TITLE_BAR_HEIGHT_DP = 34f
     }
@@ -945,15 +948,25 @@ class AppWindow(
      * position it already had, otherwise portrait would be forced back to the centre.
      */
     private fun applyOrientationSize(place: Boolean) {
-        val w = if (orientation == 1) {
-            if (landscapeWidthDp > 0f) landscapeWidthDp else config.defaultWindowWidthLandscape.toFloat()
+        val storedW = if (orientation == 1) landscapeWidthDp else portraitWidthDp
+        val storedH = if (orientation == 1) landscapeHeightDp else portraitHeightDp
+        val defaultW = if (orientation == 1) {
+            config.defaultWindowWidthLandscape.toFloat()
         } else {
-            if (portraitWidthDp > 0f) portraitWidthDp else config.defaultWindowWidth.toFloat()
+            config.defaultWindowWidth.toFloat()
         }
-        val h = if (orientation == 1) {
-            if (landscapeHeightDp > 0f) landscapeHeightDp else config.defaultWindowHeightLandscape.toFloat()
+        val defaultH = if (orientation == 1) {
+            config.defaultWindowHeightLandscape.toFloat()
         } else {
-            if (portraitHeightDp > 0f) portraitHeightDp else config.defaultWindowHeight.toFloat()
+            config.defaultWindowHeight.toFloat()
+        }
+        // A stored size below the minimum is a broken state (a half-applied resize or Small
+        // toggle), not a user choice. Reusing it ratcheted the window down to a sliver that was
+        // nearly invisible on screen, and every rotation kept it there.
+        val w = if (storedW >= MIN_WINDOW_WIDTH_DP) storedW else defaultW
+        val h = if (storedH >= MIN_WINDOW_HEIGHT_DP) storedH else defaultH
+        if (w != storedW || h != storedH) {
+            wlog("size[$displayId]: stored=${storedW}x$storedH too small, using ${w}x$h")
         }
         val (clampedW, clampedH) = clampSizeToScreen(w, h)
         // Snap the Compose size before the new dp values land, so the view jumps from the old
@@ -1021,6 +1034,11 @@ class AppWindow(
 
     private fun rememberSizeForOrientation() {
         if (isCollapsed || isMini) return
+        // Never store a broken size: it would be restored on the next rotation and the window
+        // would stay a sliver.
+        if (previewWidthDp.value < MIN_WINDOW_WIDTH_DP ||
+            previewHeightDp.value < MIN_WINDOW_HEIGHT_DP
+        ) return
         if (orientation == 1) {
             landscapeWidthDp = previewWidthDp.value
             landscapeHeightDp = previewHeightDp.value
