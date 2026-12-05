@@ -132,6 +132,8 @@ class AppWindow(
     /** Window offset saved on collapse; the icon drags freely, un-collapsing returns here. */
     private var collapsedWindowX = 0
     private var collapsedWindowY = 0
+    /** Orientation the window was collapsed in; a mismatch means the phone rotated meanwhile. */
+    private var collapsedOrientation = 0
     /** Last place the user put the collapsed icon: a screen side plus a vertical offset. */
     private var hasIconPosition = false
     private var iconOnRight = false
@@ -348,6 +350,7 @@ class AppWindow(
                         onCollapse = {
                             collapsedWindowX = params.x
                             collapsedWindowY = params.y
+                            collapsedOrientation = orientation
                             isCollapsed = true
                             updateWindowLayoutSize()
                             placeCollapsedIcon()
@@ -459,6 +462,7 @@ class AppWindow(
         if (isDestroyed) return
         isDestroyed = true
         Log.d(TAG, "onDestroy: displayId=$displayId")
+        WindowService.noteWindowShown(displayId)
 
         sizeAnimationJob?.cancel()
         sizeAnimationJob = null
@@ -827,6 +831,7 @@ class AppWindow(
     fun hideWindow() {
         if (isHidden || isDestroyed || !::composeView.isInitialized) return
         isHidden = true
+        WindowService.noteWindowHidden(displayId)
         YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_MINIMIZED)
         params.alpha = 0f
         params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -859,9 +864,17 @@ class AppWindow(
         revealWindow()
     }
 
+    /** Brings a hidden window back; false when it is already visible. */
+    fun revealIfHidden(): Boolean {
+        if (!isHidden || isDestroyed) return false
+        showWindow()
+        return true
+    }
+
     private fun revealWindow() {
         if (!isHidden || isDestroyed) return
         isHidden = false
+        WindowService.noteWindowShown(displayId)
         YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_VISIBLE)
         // The phone may have rotated while this window was hidden; catch up before revealing it.
         rotate(currentPhoneRotation())
@@ -909,12 +922,25 @@ class AppWindow(
             )
             return
         }
-        val w = if (newOrientation == 1) {
+        applyOrientationSize(place = true)
+    }
+
+    /**
+     * Applies the stored size for the current [orientation] to the window and the virtual
+     * display. Both a rotation and an un-collapse need it: a collapsed icon deliberately skips
+     * the size swap, so expanding after a rotation would otherwise come back with the old
+     * orientation's shape and a stale virtual display.
+     *
+     * [place] re-runs the landscape placement. Keep it off when the window is returning to a
+     * position it already had, otherwise portrait would be forced back to the centre.
+     */
+    private fun applyOrientationSize(place: Boolean) {
+        val w = if (orientation == 1) {
             if (landscapeWidthDp > 0f) landscapeWidthDp else config.defaultWindowWidthLandscape.toFloat()
         } else {
             if (portraitWidthDp > 0f) portraitWidthDp else config.defaultWindowWidth.toFloat()
         }
-        val h = if (newOrientation == 1) {
+        val h = if (orientation == 1) {
             if (landscapeHeightDp > 0f) landscapeHeightDp else config.defaultWindowHeightLandscape.toFloat()
         } else {
             if (portraitHeightDp > 0f) portraitHeightDp else config.defaultWindowHeight.toFloat()
@@ -928,7 +954,7 @@ class AppWindow(
         windowWidthDp = clampedW.dp
         windowHeightDp = clampedH.dp
         updateWindowLayoutSize()
-        applyLandscapePlacement()
+        if (place) applyLandscapePlacement()
         // Clamp and resize against the target size, not the view that still holds the old
         // orientation's size. A window placed for the old orientation would sit half off the
         // screen until something else moved it.
@@ -936,7 +962,7 @@ class AppWindow(
         runCatching { windowManager.updateViewLayout(composeView, params) }
         applyVirtualDisplaySize()
         wlog(
-            "rotate[$displayId]: ->$newOrientation size=${clampedW.toInt()}x${clampedH.toInt()} " +
+            "rotate[$displayId]: ->$orientation size=${clampedW.toInt()}x${clampedH.toInt()} " +
                 "x=${params.x} y=${params.y} screen=${screenW}x$screenH"
         )
 
@@ -1276,6 +1302,7 @@ class AppWindow(
                                 // un-collapsing goes back to where the drag started.
                                 collapsedWindowX = dragStartX
                                 collapsedWindowY = dragStartY
+                                collapsedOrientation = orientation
                                 isCollapsed = true
                                 updateWindowLayoutSize()
                                 placeCollapsedIcon()
@@ -1304,24 +1331,35 @@ class AppWindow(
                         lastClickTime = now
                         when {
                             isCollapsed -> {
+                                // The icon skips the orientation size swap on purpose, so a
+                                // phone that rotated while collapsed leaves the window with
+                                // the old shape and the virtual display with the old size.
+                                val rotatedWhileCollapsed = orientation != collapsedOrientation
                                 isCollapsed = false
-                                // The collapsed icon is its own handle: dragging it must not
-                                // relocate the app window, so un-collapsing returns to the
-                                // offset the window had before it was collapsed.
-                                params.x = collapsedWindowX
-                                params.y = collapsedWindowY
-                                updateWindowLayoutSize()
-                                runCatching { windowManager.updateViewLayout(composeView, params) }
-                                // The window grows over ~220ms; clamp once it has its real size
-                                // so a rotation while collapsed cannot leave it half off.
-                                composeView.postDelayed({
-                                    if (!isCollapsed && !isDestroyed) {
-                                        clampToScreen()
-                                        runCatching {
-                                            windowManager.updateViewLayout(composeView, params)
+                                if (!rotatedWhileCollapsed) {
+                                    // The icon is its own handle: un-collapsing returns to the
+                                    // offset the window had before it was collapsed.
+                                    params.x = collapsedWindowX
+                                    params.y = collapsedWindowY
+                                }
+                                if (smallMode) {
+                                    // rotate() leaves Small before it looks at the icon, so a
+                                    // still-small window means the phone did not rotate while
+                                    // it was collapsed: keep the Small size, restore the spot
+                                    // and clamp once the window has grown back.
+                                    updateWindowLayoutSize()
+                                    runCatching { windowManager.updateViewLayout(composeView, params) }
+                                    composeView.postDelayed({
+                                        if (!isCollapsed && !isDestroyed) {
+                                            clampToScreen()
+                                            runCatching {
+                                                windowManager.updateViewLayout(composeView, params)
+                                            }
                                         }
-                                    }
-                                }, 260)
+                                    }, 260)
+                                } else {
+                                    applyOrientationSize(place = rotatedWhileCollapsed)
+                                }
                                 lastClickTime = 0L
                             }
                             smallMode -> {

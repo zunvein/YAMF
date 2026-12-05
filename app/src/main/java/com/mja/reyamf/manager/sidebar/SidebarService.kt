@@ -41,6 +41,8 @@ import com.mja.reyamf.manager.window.WindowGeometry
 import com.mja.reyamf.manager.sidebar.SidebarMenuService.Companion.SERVICE_NOTIFICATION_ID
 import com.mja.reyamf.manager.sidebar.SidebarMenuService.Companion.SERVICE_NOTIF_CHANNEL_ID
 import com.mja.reyamf.manager.utils.OverlayLifecycleOwner
+import com.mja.reyamf.manager.utils.TipUtil
+import com.mja.reyamf.manager.window.WindowService
 import com.mja.reyamf.xposed.utils.vibratePhone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +80,10 @@ class SidebarService : Service() {
     private var job: Job? = null
     private var movable = false
     private var swipeX = 0
+    /** Delayed single-tap action, so a second tap can restore a window instead. */
+    private var pendingTapJob: Job? = null
+    private var lastTapUpTime = 0L
+    private val DOUBLE_TAP_MS = 300L
 
     private var orientation = 0
     /** Width of the pill window in px; its x depends on this and on the phone's width. */
@@ -281,13 +287,45 @@ class SidebarService : Service() {
         val totalDelta = abs(event.rawX - initialTouchX) + deltaY
         val isTap = (!wasMovable && deltaY < 20.dpToPx()) || totalDelta < 15.dpToPx()
         val isSwipeIn = deltaX > 30.dpToPx()
-        if (isTap || isSwipeIn) {
+        if (isSwipeIn) {
             vibratePhone(this)
-            startService(Intent(this, SidebarMenuService::class.java))
-            stopService()
-            swipeX = 0
+            openMenu()
+            return true
+        }
+        if (!isTap) {
+            // A drag is not half of a double tap.
+            lastTapUpTime = 0L
+            return true
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastTapUpTime < DOUBLE_TAP_MS) {
+            // Second tap: bring back the last minimized window instead of opening the menu.
+            lastTapUpTime = 0L
+            pendingTapJob?.cancel()
+            pendingTapJob = null
+            vibratePhone(this)
+            if (!WindowService.revealLastHidden()) {
+                TipUtil.showToast(R.string.no_minimized_window)
+            }
+            return true
+        }
+        lastTapUpTime = now
+        pendingTapJob?.cancel()
+        // The menu waits one double-tap window so a second tap can restore a window instead.
+        pendingTapJob = CoroutineScope(Dispatchers.Main).launch {
+            delay(DOUBLE_TAP_MS)
+            pendingTapJob = null
+            if (!isServiceRunning) return@launch
+            vibratePhone(this@SidebarService)
+            openMenu()
         }
         return true
+    }
+
+    private fun openMenu() {
+        startService(Intent(this, SidebarMenuService::class.java))
+        stopService()
+        swipeX = 0
     }
 
     private fun moveSidebar(event: MotionEvent): Boolean {
@@ -320,6 +358,9 @@ class SidebarService : Service() {
     }
 
     private fun storeTouchs(event: MotionEvent): Boolean {
+        // A new touch invalidates a pending menu open from the previous tap.
+        pendingTapJob?.cancel()
+        pendingTapJob = null
         startCounter()
         initialX = params.x
         initialY = params.y
@@ -379,6 +420,8 @@ class SidebarService : Service() {
     override fun onDestroy() {
         if (instance === this) instance = null
         isServiceRunning = false
+        pendingTapJob?.cancel()
+        pendingTapJob = null
         try {
             windowManager.removeView(composeView)
         } catch (_: Exception) {}

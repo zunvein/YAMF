@@ -18,6 +18,7 @@ import com.mja.reyamf.manager.services.YAMFManagerProxy
 import com.mja.reyamf.xposed.IWindowClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentLinkedDeque
 
 class WindowService : LifecycleService() {
 
@@ -26,6 +27,31 @@ class WindowService : LifecycleService() {
 
         @Volatile
         private var instance: WindowService? = null
+
+        /**
+         * Display ids of hidden windows, oldest first. A double-tap on the edge pill restores
+         * the most recent one, so hide/show must keep this list in order.
+         */
+        private val hiddenOrder = ConcurrentLinkedDeque<Int>()
+
+        fun noteWindowHidden(displayId: Int) {
+            hiddenOrder.remove(displayId)
+            hiddenOrder.addLast(displayId)
+        }
+
+        fun noteWindowShown(displayId: Int) {
+            hiddenOrder.remove(displayId)
+        }
+
+        /** Brings back the last minimized/backgrounded window; false when none is hidden. */
+        fun revealLastHidden(): Boolean {
+            val service = instance ?: return false
+            while (true) {
+                val displayId = hiddenOrder.pollLast() ?: return false
+                val window = service.activeWindows[displayId] ?: continue
+                if (window.revealIfHidden()) return true
+            }
+        }
 
         /**
          * Puts every pinned window back on top. A window is its own overlay and only changes

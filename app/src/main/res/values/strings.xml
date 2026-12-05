@@ -98,4 +98,5 @@
     <string name="corner_default_small">Default (Small)</string>
     <string name="corner_default_fullscreen">Default (Fullscreen)</string>
     <string name="action_none">Nothing</string>
+    <string name="no_minimized_window">No minimized window</string>
 </resources>
