@@ -16,6 +16,8 @@ import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.Display
 import android.view.Gravity
@@ -190,6 +192,9 @@ class AppWindow(
     private var windowRecomposer: Recomposer? = null
     private var recomposeJob: Job? = null
     private var reorderScheduled = false
+
+    /** Window re-adds go through the queue, never through the touch dispatch that asked for one. */
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     // Off-main-thread touch injection.
     private val injectionChannel = Channel<MotionEvent>(Channel.UNLIMITED)
@@ -762,13 +767,30 @@ class AppWindow(
     private fun scheduleBringViewsToFront() {
         if (reorderScheduled || isDestroyed) return
         reorderScheduled = true
-        composeView.post {
+        mainHandler.post {
             reorderScheduled = false
-            if (!isDestroyed) bringViewsToFront()
+            if (!isDestroyed) reorderWindow()
         }
     }
 
+    /**
+     * Raises the window above the other overlays. Z-order is add order, so this removes and
+     * re-adds the view.
+     *
+     * It never runs inside the touch dispatch that asked for it. Removing a view while it is the
+     * target of the event in flight leaves the replacement window registered in WindowManager but
+     * never laid out: dumpsys then shows `mRelayoutCalled=false`, `mHasSurface=false`,
+     * `mHaveFrame=false` on a window that is still touchable, so the area is invisible and eats
+     * every tap. The expand path runs inside a touch listener, which is exactly that case.
+     */
     private fun bringViewsToFront() {
+        if (isDestroyed || !::composeView.isInitialized) return
+        mainHandler.post {
+            if (!isDestroyed) reorderWindow()
+        }
+    }
+
+    private fun reorderWindow() {
         if (isDestroyed || !::composeView.isInitialized) return
         runCatching {
             isReordering = true
@@ -787,6 +809,21 @@ class AppWindow(
                 isReordering = false
             }
             SidebarService.bringToFront()
+            wlog(
+                "front[$displayId]: w=${params.width} attached=${composeView.isAttachedToWindow} " +
+                    "shown=${composeView.isShown}"
+            )
+        }.onFailure {
+            wlog("front[$displayId]: re-add FAILED ${it.message}")
+        }
+        // A re-added window that never got a relayout draws nothing while still taking taps.
+        // Asking for one more layout is free when the window is healthy and is the only way back
+        // when it is not.
+        mainHandler.post {
+            if (isDestroyed || !::composeView.isInitialized) return@post
+            if (!composeView.isAttachedToWindow) return@post
+            runCatching { windowManager.updateViewLayout(composeView, params) }
+                .onFailure { wlog("front[$displayId]: relayout FAILED ${it.message}") }
         }
     }
 
