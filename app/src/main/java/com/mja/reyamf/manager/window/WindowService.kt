@@ -78,6 +78,16 @@ class WindowService : LifecycleService() {
     }
 
     private val activeWindows = mutableMapOf<Int, AppWindow>()
+
+    /**
+     * Closes the window running [packageName] and tears its display down, so an app that got stuck
+     * on a dead display can be opened normally again. Returns false when no window runs it.
+     */
+    fun closeWindowForPackage(packageName: String): Boolean {
+        val window = activeWindows.values.firstOrNull { it.packageName == packageName } ?: return false
+        window.performClose()
+        return true
+    }
     private val displayManager by lazy { getSystemService(DISPLAY_SERVICE) as DisplayManager }
 
     /**
@@ -213,7 +223,9 @@ class WindowService : LifecycleService() {
 
         override fun onRestoreRequested(displayId: Int) {
             lifecycleScope.launch(Dispatchers.Main) {
-                activeWindows[displayId]?.showWindow()
+                // Not just showWindow(): a collapsed window is not hidden, and the dock has to be
+                // able to bring it back too.
+                activeWindows[displayId]?.revealForDock()
             }
         }
     }

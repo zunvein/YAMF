@@ -155,6 +155,10 @@ class AppWindow(
 
     private var taskIcon by mutableStateOf<Bitmap?>(null)
     private var taskLabel by mutableStateOf("")
+
+    /** Package this window runs, so the dock can find and close it by name. */
+    var packageName: String? = null
+        private set
     private var windowWidthDp by mutableStateOf(config.defaultWindowWidth.dp)
     private var windowHeightDp by mutableStateOf(config.defaultWindowHeight.dp)
     private var previewWidthDp by mutableStateOf(config.defaultWindowWidth.dp)
@@ -858,6 +862,83 @@ class AppWindow(
         }, REORDER_VERIFY_MS)
     }
 
+    /**
+     * Brings a collapsed window back to its expanded form. Shared by the icon tap and the dock,
+     * which is the only way back for a window whose floating icon is covered by another one.
+     */
+    fun expandFromCollapsed() {
+        if (!isCollapsed || isDestroyed) return
+        // The icon skips the orientation size swap on purpose, so a phone that rotated while
+        // collapsed leaves the window with the old shape and the virtual display with the old
+        // size.
+        val rotatedWhileCollapsed = orientation != collapsedOrientation
+        wlog(
+            "expand[$displayId]: rotated=$rotatedWhileCollapsed " +
+                "hidden=$isHidden x=${params.x} y=${params.y}"
+        )
+        isCollapsed = false
+        lastStateChangeAt = SystemClock.uptimeMillis()
+        // A window left mid-close or hidden must come back visible and touchable. Without this
+        // the expanded window can sit invisible while still eating taps.
+        isClosing = false
+        params.alpha = 1f
+        params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        if (!rotatedWhileCollapsed) {
+            // The icon is its own handle: un-collapsing returns to the offset the window had
+            // before it was collapsed.
+            params.x = collapsedWindowX
+            params.y = collapsedWindowY
+        }
+        if (smallMode) {
+            // rotate() leaves Small before it looks at the icon, so a still-small window means
+            // the phone did not rotate while it was collapsed: keep the Small size, restore the
+            // spot and clamp once the window has grown back.
+            updateWindowLayoutSize()
+            runCatching { windowManager.updateViewLayout(composeView, params) }
+            composeView.postDelayed({
+                if (!isCollapsed && !isDestroyed) {
+                    clampToScreen()
+                    runCatching { windowManager.updateViewLayout(composeView, params) }
+                }
+            }, 260)
+        } else if (rotatedWhileCollapsed) {
+            // A real orientation change is a hard cut.
+            applyOrientationSize(place = true)
+        } else {
+            // Same orientation: the stored size never changed, only the width went to
+            // WRAP_CONTENT while collapsed. Going through applyOrientationSize() here set
+            // rotationSettling, which snaps the Compose size tween — that is why opening a
+            // window lost its grow/fade and looked flat.
+            updateWindowLayoutSize()
+            clampToScreen()
+            runCatching { windowManager.updateViewLayout(composeView, params) }
+            applyVirtualDisplaySize()
+            // Keep the display at the target size while the opening tween plays, then settle
+            // against the real view size.
+            sizeAnimationJob?.cancel()
+            isAnimatingSize = true
+            sizeAnimationJob = CoroutineScope(Dispatchers.Main).launch {
+                delay(300)
+                isAnimatingSize = false
+                if (!isDestroyed) {
+                    clampToScreen()
+                    runCatching { windowManager.updateViewLayout(composeView, params) }
+                    applyVirtualDisplaySize()
+                }
+            }
+        }
+    }
+
+    /** Dock entry point: bring this window back however it is currently tucked away. */
+    fun revealForDock() {
+        if (isDestroyed) return
+        when {
+            isCollapsed -> expandFromCollapsed()
+            isHidden -> showWindow()
+            else -> bringViewsToFront()
+        }
+    }
+
     private fun moveToTop() {
         val raise = raiseOnTapEnabled()
         // Never claim the top spot for a raise that is not going to happen. isTop used to be set
@@ -892,6 +973,7 @@ class AppWindow(
 
     fun updateTask(taskData: Bundle) {
         val packageName = taskData.getString("packageName")
+        if (packageName != null) this.packageName = packageName
         val iconBitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             taskData.getParcelable("icon", Bitmap::class.java)
         } else {
@@ -1530,78 +1612,7 @@ class AppWindow(
                         lastClickTime = now
                         when {
                             isCollapsed -> {
-                                // The icon skips the orientation size swap on purpose, so a
-                                // phone that rotated while collapsed leaves the window with
-                                // the old shape and the virtual display with the old size.
-                                val rotatedWhileCollapsed = orientation != collapsedOrientation
-                                wlog(
-                                    "expand[$displayId]: rotated=$rotatedWhileCollapsed " +
-                                        "hidden=$isHidden x=${params.x} y=${params.y}"
-                                )
-                                isCollapsed = false
-                                lastStateChangeAt = SystemClock.uptimeMillis()
-                                // The icon tap is an explicit "show me": a window left mid-close
-                                // or hidden must come back visible and touchable. Without this
-                                // the expanded window can sit invisible while still eating taps.
-                                isClosing = false
-                                params.alpha = 1f
-                                params.flags = params.flags and
-                                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-                                if (!rotatedWhileCollapsed) {
-                                    // The icon is its own handle: un-collapsing returns to the
-                                    // offset the window had before it was collapsed.
-                                    params.x = collapsedWindowX
-                                    params.y = collapsedWindowY
-                                }
-                                if (smallMode) {
-                                    // rotate() leaves Small before it looks at the icon, so a
-                                    // still-small window means the phone did not rotate while
-                                    // it was collapsed: keep the Small size, restore the spot
-                                    // and clamp once the window has grown back.
-                                    updateWindowLayoutSize()
-                                    runCatching { windowManager.updateViewLayout(composeView, params) }
-                                    composeView.postDelayed({
-                                        if (!isCollapsed && !isDestroyed) {
-                                            clampToScreen()
-                                            runCatching {
-                                                windowManager.updateViewLayout(composeView, params)
-                                            }
-                                        }
-                                    }, 260)
-                                } else if (rotatedWhileCollapsed) {
-                                    // A real orientation change is a hard cut.
-                                    applyOrientationSize(place = true)
-                                } else {
-                                    // Same orientation: the stored size never changed, only the
-                                    // width went to WRAP_CONTENT while collapsed. Going through
-                                    // applyOrientationSize() here set rotationSettling, which
-                                    // snaps the Compose size tween — that is why opening a
-                                    // window lost its grow/fade and looked flat.
-                                    updateWindowLayoutSize()
-                                    clampToScreen()
-                                    runCatching { windowManager.updateViewLayout(composeView, params) }
-                                    applyVirtualDisplaySize()
-                                    // Keep the display at the target size while the opening tween
-                                    // plays, then settle against the real view size.
-                                    sizeAnimationJob?.cancel()
-                                    isAnimatingSize = true
-                                    sizeAnimationJob = CoroutineScope(Dispatchers.Main).launch {
-                                        delay(300)
-                                        isAnimatingSize = false
-                                        if (!isDestroyed) {
-                                            clampToScreen()
-                                            runCatching {
-                                                windowManager.updateViewLayout(composeView, params)
-                                            }
-                                            applyVirtualDisplaySize()
-                                        }
-                                    }
-                                }
-                                // Every window is its own overlay and only changes z-order by
-                                // being re-added. That re-add is exactly what leaves a window
-                                // registered but never laid out (mRelayoutCalled=false,
-                                // mHasSurface=false): present, eating every tap, invisible. The
-                                // window is already attached here, so expand only resizes it.
+                                expandFromCollapsed()
                                 lastClickTime = 0L
                             }
                             smallMode -> {

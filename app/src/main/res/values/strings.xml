@@ -96,6 +96,9 @@
     <string name="corner_top_right">Top right corner</string>
     <string name="corner_bottom_left">Bottom left corner</string>
     <string name="corner_bottom_right">Bottom right corner</string>
+    <string name="dock_actions">Dock actions</string>
+    <string name="remove_from_dock">Remove from dock</string>
+    <string name="force_close_window">Close window</string>
     <string name="corner_default_small">Default (Small)</string>
     <string name="corner_default_fullscreen">Default (Fullscreen)</string>
     <string name="action_none">Nothing</string>

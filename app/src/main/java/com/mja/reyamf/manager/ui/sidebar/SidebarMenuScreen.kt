@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -93,6 +95,7 @@ fun SidebarMenuScreen(
     onPin: (AppInfo) -> Unit,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
+    onKillWindow: (AppInfo) -> Unit,
     onOpenAppList: () -> Unit,
     onCurrentToWindow: () -> Unit,
     onKillSidebar: () -> Unit,
@@ -106,6 +109,33 @@ fun SidebarMenuScreen(
     var isVisible by remember { mutableStateOf(false) }
     var isClosing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    // Long-press on a dock icon asks what to do with it instead of silently unpinning it.
+    var dockMenuApp by remember { mutableStateOf<AppInfo?>(null) }
+
+    dockMenuApp?.let { target ->
+        AlertDialog(
+            onDismissRequest = { dockMenuApp = null },
+            title = { Text(stringResource(R.string.dock_actions)) },
+            text = { Text(target.activityInfo.packageName) },
+            confirmButton = {
+                TextButton(onClick = {
+                    dockMenuApp = null
+                    onKillWindow(target)
+                }) {
+                    Text(stringResource(R.string.force_close_window))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    dockMenuApp = null
+                    onAppLongClick(target)
+                }) {
+                    Text(stringResource(R.string.remove_from_dock))
+                }
+            }
+        )
+    }
 
     LaunchedEffect(Unit) {
         isVisible = true
@@ -206,7 +236,7 @@ fun SidebarMenuScreen(
                             if (showPicker) showExtraTools = false
                         },
                         onAppClick = { appInfo -> animateAndRun { onAppClick(appInfo) } },
-                        onAppLongClick = onAppLongClick
+                        onAppLongClick = { appInfo -> dockMenuApp = appInfo }
                     )
                 } else {
                     // Left side: main card first, extra cards to its right
@@ -225,7 +255,7 @@ fun SidebarMenuScreen(
                             if (showPicker) showExtraTools = false
                         },
                         onAppClick = { appInfo -> animateAndRun { onAppClick(appInfo) } },
-                        onAppLongClick = onAppLongClick
+                        onAppLongClick = { appInfo -> dockMenuApp = appInfo }
                     )
 
                     if (showPicker) {

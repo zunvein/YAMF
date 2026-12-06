@@ -33,6 +33,7 @@ import com.mja.reyamf.manager.ui.sidebar.SidebarMenuScreen
 import com.mja.reyamf.manager.ui.theme.ReyamfTheme
 import com.mja.reyamf.manager.utils.OverlayLifecycleOwner
 import com.mja.reyamf.manager.window.WindowGeometry
+import com.mja.reyamf.manager.window.WindowService
 import com.mja.reyamf.xposed.IAppListCallback
 import com.mja.reyamf.xposed.IWindowStateCallback
 import com.mja.reyamf.xposed.utils.componentName
@@ -122,6 +123,9 @@ class SidebarMenuService : LifecycleService() {
                         },
                         onAppLongClick = { appInfo ->
                             handleAppLongClick(appInfo)
+                        },
+                        onKillWindow = { appInfo ->
+                            handleKillWindow(appInfo)
                         },
                         onOpenAppList = {
                             runMain {
@@ -247,6 +251,16 @@ class SidebarMenuService : LifecycleService() {
 
     private fun handleAppClick(appInfo: AppInfo) {
         YAMFManagerProxy.createWindowUserspace(appInfo)
+        hideMenu()
+    }
+
+    /**
+     * Escape hatch for an app stuck on a dead display: close the window and let its teardown free
+     * the package, so it can be opened normally from the launcher again.
+     */
+    private fun handleKillWindow(appInfo: AppInfo) {
+        val closed = WindowService.closeWindowForPackage(appInfo.activityInfo.packageName)
+        Log.d(TAG, "handleKillWindow ${appInfo.activityInfo.packageName} closed=$closed")
         hideMenu()
     }
 
