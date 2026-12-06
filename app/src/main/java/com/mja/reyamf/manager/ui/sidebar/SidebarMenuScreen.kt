@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -356,6 +357,9 @@ private fun DockActionsCard(
     }
 }
 
+private fun appKeyOf(appInfo: AppInfo): String =
+    "${appInfo.userId}_${appInfo.activityInfo.componentName.flattenToString()}"
+
 @Composable
 private fun MainSidebarCard(
     apps: List<AppInfo>,
@@ -435,10 +439,16 @@ private fun MainSidebarCard(
             } else {
                 // Drag state lives here: the LazyColumn content lambda is not @Composable, so
                 // remember/mutableStateOf cannot be declared inside it.
-                var dragIndex by remember { mutableStateOf(-1) }
+                var dragKey by remember { mutableStateOf<String?>(null) }
                 var dragOffset by remember { mutableFloatStateOf(0f) }
                 var dragMoved by remember { mutableStateOf(false) }
                 val rowHeightPx = with(LocalDensity.current) { 54.dp.toPx() }
+                // The gesture detector must not be keyed on the list: every swap recomposes the
+                // item and a restarted pointerInput cancels the drag. That is why the icon only
+                // moved one slot at a time and a hold without movement never reached onDragEnd.
+                val currentApps by rememberUpdatedState(apps)
+                val currentReorder by rememberUpdatedState(onReorder)
+                val currentLongClick by rememberUpdatedState(onAppLongClick)
 
                 LazyColumn(
                     modifier = Modifier
@@ -450,17 +460,18 @@ private fun MainSidebarCard(
                 ) {
                     itemsIndexed(
                         items = apps,
-                        key = { _, it -> "${it.userId}_${it.activityInfo.componentName.flattenToString()}" }
-                    ) { index, appInfo ->
-                        val isDragging = dragIndex == index
+                        key = { _, it -> appKeyOf(it) }
+                    ) { _, appInfo ->
+                        val key = appKeyOf(appInfo)
+                        val isDragging = dragKey == key
                         Box(
                             modifier = Modifier
                                 .graphicsLayer { translationY = if (isDragging) dragOffset else 0f }
                                 .zIndex(if (isDragging) 1f else 0f)
-                                .pointerInput(appInfo, apps) {
+                                .pointerInput(key) {
                                     detectDragGesturesAfterLongPress(
                                         onDragStart = {
-                                            dragIndex = index
+                                            dragKey = key
                                             dragOffset = 0f
                                             dragMoved = false
                                         },
@@ -468,28 +479,30 @@ private fun MainSidebarCard(
                                             change.consume()
                                             dragOffset += delta.y
                                             if (abs(dragOffset) > rowHeightPx / 3f) dragMoved = true
-                                            // Swap one slot at a time so the list follows the finger.
-                                            val step = when {
-                                                dragOffset > rowHeightPx / 2f -> 1
-                                                dragOffset < -rowHeightPx / 2f -> -1
-                                                else -> 0
-                                            }
-                                            val target = index + step
-                                            if (step != 0 && target in apps.indices) {
-                                                onReorder(index, target)
-                                                dragOffset -= step * rowHeightPx
-                                                dragIndex = target
+                                            val list = currentApps
+                                            val from = list.indexOfFirst { appKeyOf(it) == key }
+                                            if (from >= 0) {
+                                                val step = when {
+                                                    dragOffset > rowHeightPx / 2f -> 1
+                                                    dragOffset < -rowHeightPx / 2f -> -1
+                                                    else -> 0
+                                                }
+                                                val to = from + step
+                                                if (step != 0 && to in list.indices) {
+                                                    currentReorder(from, to)
+                                                    dragOffset -= step * rowHeightPx
+                                                }
                                             }
                                         },
                                         onDragEnd = {
                                             // Hold without moving is the actions menu; a drag only
                                             // reorders.
-                                            if (!dragMoved) onAppLongClick(appInfo)
-                                            dragIndex = -1
+                                            if (!dragMoved) currentLongClick(appInfo)
+                                            dragKey = null
                                             dragOffset = 0f
                                         },
                                         onDragCancel = {
-                                            dragIndex = -1
+                                            dragKey = null
                                             dragOffset = 0f
                                         }
                                     )
