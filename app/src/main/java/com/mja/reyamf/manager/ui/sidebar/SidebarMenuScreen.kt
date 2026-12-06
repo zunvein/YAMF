@@ -490,7 +490,7 @@ private fun MainSidebarCard(
                                         dragMoved = false
                                         val finished = drag(longPress.id) { change ->
                                             change.consume()
-                                            dragOffset += change.positionChange().y
+                                            dragOffset += change.position.y - change.previousPosition.y
                                             if (abs(dragOffset) > rowHeightPx / 3f) dragMoved = true
                                             val list = currentApps
                                             val from = list.indexOfFirst { appKeyOf(it) == key }
