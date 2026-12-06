@@ -323,15 +323,10 @@ class SidebarService : Service() {
             lastTapUpTime = 0L
             return true
         }
-        if (!pillTapEnabled()) {
-            // Games: the pill is a drag handle only. No tap opens the dock, no double tap restores
-            // a window; dragging still opens it.
-            lastTapUpTime = 0L
-            return true
-        }
         val now = System.currentTimeMillis()
         if (now - lastTapUpTime < DOUBLE_TAP_MS) {
-            // Second tap: bring back the last minimized window instead of opening the menu.
+            // Second tap: bring back the last minimized window instead of opening the menu. This
+            // works even when tap-to-open is disabled: it never opens the dock.
             lastTapUpTime = 0L
             pendingTapJob?.cancel()
             pendingTapJob = null
@@ -342,6 +337,11 @@ class SidebarService : Service() {
             return true
         }
         lastTapUpTime = now
+        if (!pillTapEnabled()) {
+            // Games: a single tap does nothing and never opens the dock. The timestamp above is
+            // kept so a double tap can still restore a minimized window.
+            return true
+        }
         pendingTapJob?.cancel()
         // The menu waits one double-tap window so a second tap can restore a window instead.
         pendingTapJob = CoroutineScope(Dispatchers.Main).launch {
