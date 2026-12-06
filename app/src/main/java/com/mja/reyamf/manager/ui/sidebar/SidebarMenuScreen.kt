@@ -37,13 +37,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,6 +69,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -111,31 +113,9 @@ fun SidebarMenuScreen(
     val scope = rememberCoroutineScope()
 
     // Long-press on a dock icon asks what to do with it instead of silently unpinning it.
+    // Rendered inside this overlay: a Dialog needs an activity token and throws BadTokenException
+    // from a service, which is what used to crash the app on long-press.
     var dockMenuApp by remember { mutableStateOf<AppInfo?>(null) }
-
-    dockMenuApp?.let { target ->
-        AlertDialog(
-            onDismissRequest = { dockMenuApp = null },
-            title = { Text(stringResource(R.string.dock_actions)) },
-            text = { Text(target.activityInfo.packageName) },
-            confirmButton = {
-                TextButton(onClick = {
-                    dockMenuApp = null
-                    onKillWindow(target)
-                }) {
-                    Text(stringResource(R.string.force_close_window))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    dockMenuApp = null
-                    onAppLongClick(target)
-                }) {
-                    Text(stringResource(R.string.remove_from_dock))
-                }
-            }
-        )
-    }
 
     LaunchedEffect(Unit) {
         isVisible = true
@@ -167,6 +147,32 @@ fun SidebarMenuScreen(
                 onClick = { animateAndRun(onDismiss) }
             )
     ) {
+        dockMenuApp?.let { target ->
+            DockActionsCard(
+                packageName = target.activityInfo.packageName,
+                widthDp = panelWidthDp,
+                onCloseWindow = {
+                    dockMenuApp = null
+                    onKillWindow(target)
+                },
+                onRemoveFromDock = {
+                    dockMenuApp = null
+                    onAppLongClick(target)
+                },
+                onDismiss = { dockMenuApp = null },
+                modifier = Modifier
+                    .align(if (isRightSide) Alignment.TopEnd else Alignment.TopStart)
+                    .offset {
+                        IntOffset(if (isRightSide) -edgeMarginPx else edgeMarginPx, yOffsetPx)
+                    }
+                    .padding(horizontal = 6.dp)
+                    .zIndex(1f)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {}
+            )
+        }
         AnimatedVisibility(
             visible = isVisible,
             modifier = Modifier
@@ -286,6 +292,50 @@ fun SidebarMenuScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockActionsCard(
+    packageName: String,
+    widthDp: Int,
+    onCloseWindow: () -> Unit,
+    onRemoveFromDock: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.width(widthDp.dp),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = packageName,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Button(onClick = onCloseWindow, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.force_close_window))
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(onClick = onRemoveFromDock, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.remove_from_dock))
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.cancel))
             }
         }
     }
@@ -531,7 +581,7 @@ private fun SidebarAppItem(
             }
         }
 
-        if (state >= 0) {
+        if (state > 0) {
             Box(
                 modifier = Modifier
                     .size(10.dp)

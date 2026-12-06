@@ -90,6 +90,8 @@ class AppWindow(
         const val WINDOW_STATE_VISIBLE = 0
         const val WINDOW_STATE_MINIMIZED = 1
         const val WINDOW_STATE_BACKGROUND = 2
+        /** Collapsed to its icon: on screen, but only as a handle. */
+        const val WINDOW_STATE_COLLAPSED = 3
         private const val MIN_DPI = 96
         /** Two raises inside this window collapse into one: a burst of re-adds is what broke. */
         private const val RAISE_DEBOUNCE_MS = 300L
@@ -394,6 +396,7 @@ class AppWindow(
                             wlog("collapse[$displayId]: x=${params.x} y=${params.y} hidden=$isHidden")
                             lastStateChangeAt = SystemClock.uptimeMillis()
                             isCollapsed = true
+                            YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_COLLAPSED)
                             updateWindowLayoutSize()
                             placeCollapsedIcon()
                         },
@@ -878,6 +881,7 @@ class AppWindow(
         )
         isCollapsed = false
         lastStateChangeAt = SystemClock.uptimeMillis()
+        YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_VISIBLE)
         // A window left mid-close or hidden must come back visible and touchable. Without this
         // the expanded window can sit invisible while still eating taps.
         isClosing = false
