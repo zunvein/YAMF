@@ -88,6 +88,7 @@
     <string name="pin_on_top">Pin on top</string>
     <string name="show_keyboard">Show keyboard</string>
     <string name="hide_title_label">Hide app title</string>
+    <string name="raise_on_tap">Raise window on tap</string>
     <string name="close">Close</string>
     <string name="redirect_intent_to_freeform">Redirect App Intents to Freeform</string>
     <string name="corner_actions">Corner drop actions</string>

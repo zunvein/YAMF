@@ -202,6 +202,12 @@ fun SettingScreen(
                 )
 
                 SettingSwitchRow(
+                    title = stringResource(R.string.raise_on_tap),
+                    checked = !config.disableRaiseOnTap,
+                    onCheckedChange = viewModel::setRaiseOnTap
+                )
+
+                SettingSwitchRow(
                     title = stringResource(R.string.colored_controller),
                     checked = config.coloredController,
                     onCheckedChange = viewModel::setColoredController

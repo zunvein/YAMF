@@ -44,6 +44,9 @@ class SettingViewModel @Inject constructor(
     fun setHideTitleLabel(enabled: Boolean) =
         updateConfig { it.copy(hideTitleLabel = enabled) }
 
+    fun setRaiseOnTap(enabled: Boolean) =
+        updateConfig { it.copy(disableRaiseOnTap = !enabled) }
+
     fun setColoredController(enabled: Boolean) = updateConfig { it.copy(coloredController = enabled) }
 
     fun setSurfaceView(index: Int) = updateConfig { it.copy(surfaceView = index) }

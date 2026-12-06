@@ -193,6 +193,9 @@ class AppWindow(
     /** Last rotation whose "already in this orientation" outcome was logged (touches re-check). */
     private var loggedRotation = -1
     private var windowSurface: Surface? = null
+
+    /** The SurfaceTexture [windowSurface] wraps; the VirtualDisplay is bound to exactly this one. */
+    private var windowSurfaceTexture: SurfaceTexture? = null
     private var savedSurfaceTexture: SurfaceTexture? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
     private var windowRecomposer: Recomposer? = null
@@ -838,9 +841,17 @@ class AppWindow(
         isTop = true
         YAMFManagerProxy.windowMovedToTop(displayId)
         // The tap is the only thing that raises a window now. It is debounced and verified.
-        bringViewsToFront()
+        if (raiseOnTapEnabled()) bringViewsToFront()
         // Pinned windows stay above everything that is not pinned.
         WindowService.raisePinnedWindows(displayId)
+    }
+
+    /** Read live: the setting has to apply to windows that are already open. */
+    private fun raiseOnTapEnabled(): Boolean {
+        val live = runCatching {
+            gson.fromJson(YAMFManagerProxy.getConfigJson(), Config::class.java)?.disableRaiseOnTap
+        }.getOrNull()
+        return live?.let { !it } ?: !config.disableRaiseOnTap
     }
 
     private fun moveToTopIfNeed(event: MotionEvent) {
@@ -1261,8 +1272,15 @@ class AppWindow(
                 YAMFManagerProxy.resizeVirtualDisplay(displayId, width * 2 + halfWidth, height * 2 + halfHeight, newDpi)
                 surface.setDefaultBufferSize(width * 2 + halfWidth, height * 2 + halfHeight)
             }
+            if (windowSurface != null && windowSurfaceTexture === surface) {
+                // Re-attached with the SurfaceTexture the VirtualDisplay is already bound to (a
+                // raise keeps it alive on purpose). Re-binding it would blank the display for a
+                // frame or two, which is the flash seen when a window is raised.
+                return@runCatching
+            }
             releaseWindowSurface()
             windowSurface = Surface(surface)
+            windowSurfaceTexture = surface
             YAMFManagerProxy.setWindowSurface(displayId, windowSurface)
         }.onFailure { wlog("surf[$displayId]: available failed ${it.message}") }
     }
@@ -1296,6 +1314,7 @@ class AppWindow(
     private fun releaseWindowSurface() {
         runCatching { windowSurface?.release() }
         windowSurface = null
+        windowSurfaceTexture = null
     }
 
     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}

@@ -38,6 +38,11 @@ data class Config(
     var smallWindowHeightScale: Float = 0f,
     /** Hide the app label in the title bar; only the icon shows, centred. */
     var hideTitleLabel: Boolean = false,
+    /**
+     * Inverted on purpose: Gson leaves an absent Boolean at false, and a config written before this
+     * field existed must mean "raise on tap", which is the shipped default.
+     */
+    var disableRaiseOnTap: Boolean = false,
     /** Landscape window placement: 0=center, 1=left, 2=right, 3=follow sidebar. */
     var landscapeWindowPlacement: Int = 3,
     /** Minimum distance from the landscape screen edge, in dp. */
