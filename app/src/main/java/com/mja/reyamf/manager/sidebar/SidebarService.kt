@@ -227,10 +227,15 @@ class SidebarService : Service() {
             }
             setContent {
                 // Only the part of the bar that stays on screen is drawn. The wrapper clips it,
-                // so a negative margin reads as a flat cut against the bezel with a rounded
-                // inner cap. Keep these inside the composition: `moving` is Compose state.
+                // so a negative margin reads as a flat cut against the bezel. The bar is square
+                // on the outside (a rounded cap can never sit flush) and rounded on the inside.
                 val barWidth = pillBar.thicknessDp + if (moving) 2.5f else 0f
                 val barVisible = (barWidth - pillBar.overhangDp).coerceAtLeast(0f)
+                val barShape = if (isRight) {
+                    RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
+                } else {
+                    RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)
+                }
                 Box(
                     modifier = Modifier.size(width = config.sidebarPillWidth.dp, height = config.sidebarPillHeight.dp),
                     contentAlignment = if (isRight) Alignment.CenterEnd else Alignment.CenterStart
@@ -248,7 +253,7 @@ class SidebarService : Service() {
                         Box(
                             modifier = Modifier
                                 .size(width = barWidth.dp, height = config.sidebarPillHeight.dp)
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(barShape)
                                 // Held: the bar turns solid and thickens, so it is obvious that the
                                 // pill is now in move mode and the finger is repositioning it.
                                 .background(if (moving) Color(0xFF5B8DEF) else Color(pillColor))

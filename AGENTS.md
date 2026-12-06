@@ -99,7 +99,9 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
 - The pill bar is drawn inside a window whose edge is the physical screen edge, so there is no
   room below "flush": a negative margin is stored as `sidebarPillOverhang` and drawn by clipping
   a full-width bar to `thickness - overhang` from the inner side, which reads as a flat cut
-  against the bezel. Keep `-1` in `sidebarPillMargin` as the "unset" marker; never overload it.
+  against the bezel. The bar is square on the outside and rounded on the inside: a rounded cap
+  can never sit flush with the screen edge. Keep `-1` in `sidebarPillMargin` as the "unset"
+  marker.
 - `startService` on a running `SidebarService` does not re-run `initSidebar`: `onStartCommand`
   returns while `isServiceRunning` is true, so the pill keeps the config it booted with and every
   slider looks dead. A real restart is `stopService` -> wait -> `startService` (see
