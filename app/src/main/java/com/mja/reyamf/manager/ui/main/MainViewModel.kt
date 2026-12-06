@@ -86,6 +86,9 @@ class MainViewModel @Inject constructor(
 
     fun setPillTapEnabled(enabled: Boolean) {
         settingUseCase.updateConfig { it.copy(disablePillTap = !enabled) }
+        // The pill reads its config when it starts, and the live read can race the service
+        // connection, so restart it like every other sidebar setting does.
+        restartSidebar(delayMillis = 300)
     }
 
     fun setSidebarWidth(width: Int) {

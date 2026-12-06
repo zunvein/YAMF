@@ -36,6 +36,9 @@ import com.juanarton.batterysense.batterymonitorservice.setServiceState
 import com.mja.reyamf.R
 import com.mja.reyamf.common.gson
 import com.mja.reyamf.common.runMain
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.mja.reyamf.manager.services.YAMFManagerProxy
 import com.mja.reyamf.manager.window.WindowGeometry
 import com.mja.reyamf.manager.sidebar.SidebarMenuService.Companion.SERVICE_NOTIFICATION_ID
@@ -56,6 +59,11 @@ class SidebarService : Service() {
     companion object {
         @Volatile
         private var instance: SidebarService? = null
+
+        /** How long the pill has to be held before it can be dragged to a new position. */
+        private const val HOLD_MS = 400L
+        /** Finger travel allowed during the hold; more than this is a swipe, not a hold. */
+        private const val HOLD_SLOP_DP = 24
 
         /** Keeps the sidebar pill above AppWindow's edge back-gesture overlays. */
         fun bringToFront() {
@@ -80,6 +88,11 @@ class SidebarService : Service() {
     private var job: Job? = null
     private var movable = false
     private var swipeX = 0
+
+    /** True while the pill has been held long enough to be dragged: shows the move preview. */
+    private var moving by mutableStateOf(false)
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
     /** Delayed single-tap action, so a second tap can restore a window instead. */
     private var pendingTapJob: Job? = null
     private var lastTapUpTime = 0L
@@ -220,9 +233,14 @@ class SidebarService : Service() {
                                 start = if (!isRight) pillBar.marginDp.dp else 0.dp,
                                 end = if (isRight) pillBar.marginDp.dp else 0.dp
                             )
-                            .size(width = pillBar.thicknessDp.dp, height = config.sidebarPillHeight.dp)
+                            .size(
+                                width = (pillBar.thicknessDp + if (moving) 2.5f else 0f).dp,
+                                height = config.sidebarPillHeight.dp
+                            )
                             .clip(RoundedCornerShape(20.dp))
-                            .background(Color(pillColor))
+                            // Held: the bar turns solid and thickens, so it is obvious that the pill
+                            // is now in move mode and the finger is repositioning it.
+                            .background(if (moving) Color(0xFF5B8DEF) else Color(pillColor))
                     )
                 }
             }
@@ -271,6 +289,7 @@ class SidebarService : Service() {
             MotionEvent.ACTION_CANCEL -> {
                 job?.cancel()
                 movable = false
+                moving = false
                 true
             }
             else -> false
@@ -281,6 +300,7 @@ class SidebarService : Service() {
         job?.cancel()
         val wasMovable = movable
         movable = false
+        moving = false
         val isRight = config.sidebarPosition
         val deltaY = abs(event.rawY - initialTouchY)
         val deltaX = if (isRight) (initialTouchX - event.rawX) else (event.rawX - initialTouchX)
@@ -343,31 +363,33 @@ class SidebarService : Service() {
     }
 
     private fun moveSidebar(event: MotionEvent): Boolean {
-        swipeX = event.rawX.toInt()
+        lastTouchX = event.rawX
+        lastTouchY = event.rawY
+        // A plain swipe must never move the pill: only a held pill follows the finger. That is
+        // what stopped a swipe-to-open from changing the pill's vertical position by accident.
+        if (!movable) return true
         // y is an offset from the middle of the screen, and NO_LIMITS means WindowManager no
         // longer pulls the pill back, so the reachable range is enforced here.
         val range = dragYRange.coerceAtLeast(0)
         params.y = (initialY + (event.rawY - initialTouchY).toInt()).coerceIn(-range, range)
 
-        if (movable) {
-            windowManager.updateViewLayout(composeView, params)
+        windowManager.updateViewLayout(composeView, params)
 
-            val displayManager = getSystemService(DISPLAY_SERVICE) as DisplayManager
-            val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY)
+        val displayManager = getSystemService(DISPLAY_SERVICE) as DisplayManager
+        val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY)
 
-            display?.let {
-                when (it.rotation) {
-                    Surface.ROTATION_0, Surface.ROTATION_180 -> {
-                        config.portraitY = params.y
-                    }
-                    Surface.ROTATION_90, Surface.ROTATION_270 -> {
-                        config.landscapeY = params.y
-                    }
+        display?.let {
+            when (it.rotation) {
+                Surface.ROTATION_0, Surface.ROTATION_180 -> {
+                    config.portraitY = params.y
+                }
+                Surface.ROTATION_90, Surface.ROTATION_270 -> {
+                    config.landscapeY = params.y
                 }
             }
-
-            YAMFManagerProxy.updateConfig(gson.toJson(config))
         }
+
+        YAMFManagerProxy.updateConfig(gson.toJson(config))
         return true
     }
 
@@ -380,14 +402,23 @@ class SidebarService : Service() {
         initialY = params.y
         initialTouchX = event.rawX
         initialTouchY = event.rawY
+        lastTouchX = event.rawX
+        lastTouchY = event.rawY
         dragYRange = pillYRange()
         return true
     }
 
+    /**
+     * Hold to move. The pill only becomes draggable after the finger has stayed put for
+     * [HOLD_MS]; a swipe never reaches it, so opening the dock cannot nudge the position.
+     */
     private fun startCounter() {
         job = CoroutineScope(Dispatchers.IO).launch {
-            delay(200)
+            delay(HOLD_MS)
+            val travelled = abs(lastTouchX - initialTouchX) + abs(lastTouchY - initialTouchY)
+            if (travelled > HOLD_SLOP_DP.dpToPx()) return@launch
             movable = true
+            runMain { moving = true }
             vibratePhone(this@SidebarService)
         }
     }
