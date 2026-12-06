@@ -34,4 +34,10 @@ class ReyamfRepository @Inject constructor(
             )
         }
     }
+
+    override fun reorderAppInfo(ordered: List<AppInfo>) {
+        CoroutineScope(Dispatchers.IO).launch {
+            localDataSource.replaceAllAppInfo(ordered.map { DataMapper.appInfoToEntity(it) })
+        }
+    }
 }

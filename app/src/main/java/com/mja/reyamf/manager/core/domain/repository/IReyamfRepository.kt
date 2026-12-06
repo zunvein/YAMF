@@ -9,4 +9,7 @@ interface IReyamfRepository {
     fun getAppInfoList(): Flow<List<AppInfo>>
 
     fun deleteAppInfo(appInfo: AppInfo)
+
+    /** Persists the dock order after the user dragged an icon to a new slot. */
+    fun reorderAppInfo(ordered: List<AppInfo>)
 }

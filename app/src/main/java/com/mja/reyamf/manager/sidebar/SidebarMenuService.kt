@@ -40,6 +40,7 @@ import com.mja.reyamf.xposed.utils.componentName
 import com.mja.reyamf.xposed.utils.vibratePhone
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -70,6 +71,8 @@ class SidebarMenuService : LifecycleService() {
     private var yOffsetPx by mutableIntStateOf(0)
     private var edgeMarginPx by mutableIntStateOf(0)
     private var isRightSide by mutableStateOf(false)
+    /** Coalesces the dock-order writes while an icon is being dragged. */
+    private var reorderJob: Job? = null
 
     override fun onBind(intent: Intent): IBinder? {
         super.onBind(intent)
@@ -126,6 +129,9 @@ class SidebarMenuService : LifecycleService() {
                         },
                         onKillWindow = { appInfo ->
                             handleKillWindow(appInfo)
+                        },
+                        onReorder = { from, to ->
+                            handleReorder(from, to)
                         },
                         onOpenAppList = {
                             runMain {
@@ -270,6 +276,21 @@ class SidebarMenuService : LifecycleService() {
             lifecycleScope.launch(Dispatchers.Main) {
                 sidebarApps.remove(appInfo)
             }
+        }
+    }
+
+    /**
+     * Drag-to-reorder in the dock. The move itself is instant; the write is debounced so a drag
+     * that swaps several slots does not rewrite the table on every frame.
+     */
+    private fun handleReorder(from: Int, to: Int) {
+        if (from !in sidebarApps.indices || to !in sidebarApps.indices || from == to) return
+        val moved = sidebarApps.removeAt(from)
+        sidebarApps.add(to, moved)
+        reorderJob?.cancel()
+        reorderJob = lifecycleScope.launch(Dispatchers.IO) {
+            delay(400)
+            iReyamfRepository.reorderAppInfo(sidebarApps.toList())
         }
     }
 

@@ -30,8 +30,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -69,8 +70,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.IntOffset
+import kotlin.math.abs
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
@@ -98,6 +102,7 @@ fun SidebarMenuScreen(
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
     onKillWindow: (AppInfo) -> Unit,
+    onReorder: (Int, Int) -> Unit,
     onOpenAppList: () -> Unit,
     onCurrentToWindow: () -> Unit,
     onKillSidebar: () -> Unit,
@@ -357,7 +362,8 @@ private fun MainSidebarCard(
     onToggleExtraTools: () -> Unit,
     onTogglePicker: () -> Unit,
     onAppClick: (AppInfo) -> Unit,
-    onAppLongClick: (AppInfo) -> Unit
+    onAppLongClick: (AppInfo) -> Unit,
+    onReorder: (Int, Int) -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -431,13 +437,65 @@ private fun MainSidebarCard(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    items(apps, key = { "${it.userId}_${it.activityInfo.componentName.flattenToString()}" }) { appInfo ->
-                        SidebarAppItem(
-                            appInfo = appInfo,
-                            state = windowStates[appInfo.activityInfo.packageName] ?: -1,
-                            onClick = { onAppClick(appInfo) },
-                            onLongClick = { onAppLongClick(appInfo) }
-                        )
+                    var dragIndex by remember { mutableStateOf(-1) }
+                    var dragOffset by remember { mutableFloatStateOf(0f) }
+                    var dragMoved by remember { mutableStateOf(false) }
+                    val rowHeightPx = with(LocalDensity.current) { 54.dp.toPx() }
+
+                    itemsIndexed(
+                        items = apps,
+                        key = { _, it -> "${it.userId}_${it.activityInfo.componentName.flattenToString()}" }
+                    ) { index, appInfo ->
+                        val isDragging = dragIndex == index
+                        Box(
+                            modifier = Modifier
+                                .graphicsLayer { translationY = if (isDragging) dragOffset else 0f }
+                                .zIndex(if (isDragging) 1f else 0f)
+                                .pointerInput(appInfo, apps) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = {
+                                            dragIndex = index
+                                            dragOffset = 0f
+                                            dragMoved = false
+                                        },
+                                        onDrag = { change, delta ->
+                                            change.consume()
+                                            dragOffset += delta.y
+                                            if (abs(dragOffset) > rowHeightPx / 3f) dragMoved = true
+                                            // Swap one slot at a time so the list follows the finger.
+                                            val step = when {
+                                                dragOffset > rowHeightPx / 2f -> 1
+                                                dragOffset < -rowHeightPx / 2f -> -1
+                                                else -> 0
+                                            }
+                                            val target = index + step
+                                            if (step != 0 && target in apps.indices) {
+                                                onReorder(index, target)
+                                                dragOffset -= step * rowHeightPx
+                                                dragIndex = target
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            // Hold without moving is the actions menu; a drag only
+                                            // reorders.
+                                            if (!dragMoved) onAppLongClick(appInfo)
+                                            dragIndex = -1
+                                            dragOffset = 0f
+                                        },
+                                        onDragCancel = {
+                                            dragIndex = -1
+                                            dragOffset = 0f
+                                        }
+                                    )
+                                }
+                        ) {
+                            SidebarAppItem(
+                                appInfo = appInfo,
+                                state = windowStates[appInfo.activityInfo.packageName] ?: -1,
+                                onClick = { onAppClick(appInfo) },
+                                onLongClick = null
+                            )
+                        }
                     }
                 }
             }
@@ -525,7 +583,7 @@ private fun SidebarAppItem(
     appInfo: AppInfo,
     state: Int,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     var iconDrawable by remember(appInfo) { mutableStateOf<Drawable?>(null) }

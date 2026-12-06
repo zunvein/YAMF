@@ -25,4 +25,14 @@ interface AppInfoDao {
      */
     @Query("DELETE FROM sidebarApp WHERE componentName = :componentName AND userId = :userId")
     fun deleteAppInfoByKey(componentName: String, userId: Int)
+
+    /**
+     * Reordering rewrites the table: the dock order is rowid order, so the new order is only
+     * guaranteed if the rows are inserted again in that order.
+     */
+    @Query("DELETE FROM sidebarApp")
+    fun deleteAllAppInfo()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertAllAppInfo(list: List<AppInfoEntity>)
 }

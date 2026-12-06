@@ -19,4 +19,10 @@ class LocalDataSource @Inject constructor(
 
     fun deleteAppInfo(componentName: String, userId: Int) =
         appInfoDao.deleteAppInfoByKey(componentName, userId)
+
+    /** Rewrites the dock in [list] order; rowid order is what the list query returns. */
+    fun replaceAllAppInfo(list: List<AppInfoEntity>) {
+        appInfoDao.deleteAllAppInfo()
+        appInfoDao.insertAllAppInfo(list)
+    }
 }
