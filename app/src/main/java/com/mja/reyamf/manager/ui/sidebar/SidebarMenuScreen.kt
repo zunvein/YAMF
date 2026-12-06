@@ -117,6 +117,13 @@ fun SidebarMenuScreen(
     // from a service, which is what used to crash the app on long-press.
     var dockMenuApp by remember { mutableStateOf<AppInfo?>(null) }
 
+    val density = LocalDensity.current
+    // Sit beside the dock, not on top of it: the panel occupies edgeMargin + its own 6dp padding
+    // plus the panel width, so the card starts one gap past that.
+    val besideDockPx = with(density) {
+        edgeMarginPx + 6.dp.roundToPx() + panelWidthDp.dp.roundToPx() + 8.dp.roundToPx()
+    }
+
     LaunchedEffect(Unit) {
         isVisible = true
     }
@@ -162,9 +169,8 @@ fun SidebarMenuScreen(
                 modifier = Modifier
                     .align(if (isRightSide) Alignment.TopEnd else Alignment.TopStart)
                     .offset {
-                        IntOffset(if (isRightSide) -edgeMarginPx else edgeMarginPx, yOffsetPx)
+                        IntOffset(if (isRightSide) -besideDockPx else besideDockPx, yOffsetPx)
                     }
-                    .padding(horizontal = 6.dp)
                     .zIndex(1f)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
