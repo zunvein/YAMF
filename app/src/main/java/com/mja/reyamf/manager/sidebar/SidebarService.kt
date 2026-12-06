@@ -321,6 +321,7 @@ class SidebarService : Service() {
         if (wasMovable) {
             // The pill was held and dragged: releasing ends the move. It is neither a swipe-in nor
             // a tap, so the dock must not open just because the finger travelled inward.
+            savePillPosition()
             lastTapUpTime = 0L
             return true
         }
@@ -397,27 +398,24 @@ class SidebarService : Service() {
         params.y = (initialY + (event.rawY - initialTouchY).toInt()).coerceIn(-range, range)
 
         windowManager.updateViewLayout(composeView, params)
+        return true
+    }
 
+    /** Persist the dragged position once, on release; a move event used to write the file. */
+    private fun savePillPosition() {
         val displayManager = getSystemService(DISPLAY_SERVICE) as DisplayManager
         val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY)
-
         display?.let {
             when (it.rotation) {
-                Surface.ROTATION_0, Surface.ROTATION_180 -> {
-                    config.portraitY = params.y
-                }
-                Surface.ROTATION_90, Surface.ROTATION_270 -> {
-                    config.landscapeY = params.y
-                }
+                Surface.ROTATION_0, Surface.ROTATION_180 -> config.portraitY = params.y
+                Surface.ROTATION_90, Surface.ROTATION_270 -> config.landscapeY = params.y
             }
         }
-
         val json = gson.toJson(config)
         // The pill is a config writer too: keep the shared copy in sync or the next restart
         // reads the manager's older JSON and the pill jumps back to its previous spot.
         LiveConfig.store(this, json)
         YAMFManagerProxy.updateConfig(json)
-        return true
     }
 
     private fun storeTouchs(event: MotionEvent): Boolean {
