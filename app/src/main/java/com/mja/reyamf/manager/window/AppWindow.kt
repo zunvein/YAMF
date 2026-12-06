@@ -18,7 +18,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
+import android.view.Choreographer
 import android.view.Display
 import android.view.Gravity
 import android.view.InputDevice
@@ -89,6 +91,10 @@ class AppWindow(
         const val WINDOW_STATE_MINIMIZED = 1
         const val WINDOW_STATE_BACKGROUND = 2
         private const val MIN_DPI = 96
+        /** Two raises inside this window collapse into one: a burst of re-adds is what broke. */
+        private const val RAISE_DEBOUNCE_MS = 300L
+        /** A re-add that has not been laid out by now never will be. */
+        private const val REORDER_VERIFY_MS = 200L
         /** Square at each screen corner (dp) where a dropped window turns Small. */
         private const val CORNER_ZONE_DP = 72f
         /** A stored window size below these is a broken state, not a user choice. */
@@ -191,7 +197,7 @@ class AppWindow(
     private var lifecycleOwner: OverlayLifecycleOwner? = null
     private var windowRecomposer: Recomposer? = null
     private var recomposeJob: Job? = null
-    private var reorderScheduled = false
+    private var lastRaiseAt = 0L
 
     /** Window re-adds go through the queue, never through the touch dispatch that asked for one. */
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -764,33 +770,27 @@ class AppWindow(
         applyVirtualDisplaySize()
     }
 
-    private fun scheduleBringViewsToFront() {
-        if (reorderScheduled || isDestroyed) return
-        reorderScheduled = true
-        mainHandler.post {
-            reorderScheduled = false
-            if (!isDestroyed) reorderWindow()
-        }
-    }
-
     /**
-     * Raises the window above the other overlays. Z-order is add order, so this removes and
-     * re-adds the view.
+     * Raises the window above the other overlays. Z-order is add order, so this is a re-add.
      *
-     * It never runs inside the touch dispatch that asked for it. Removing a view while it is the
-     * target of the event in flight leaves the replacement window registered in WindowManager but
-     * never laid out: dumpsys then shows `mRelayoutCalled=false`, `mHasSurface=false`,
-     * `mHaveFrame=false` on a window that is still touchable, so the area is invisible and eats
-     * every tap. The expand path runs inside a touch listener, which is exactly that case.
+     * A re-add is the only thing on this ROM that has ever produced the invisible window: a window
+     * WindowManager keeps with the right attrs but never lays out again (`mRelayoutCalled=false`,
+     * `mHasSurface=false`), so it draws nothing and still eats every tap over its area. Three rules
+     * keep that from happening again: never run it inside the touch dispatch that asked for it,
+     * never run two of them back to back, and verify every attempt — an attempt that produced no
+     * traversal is dropped instead of being left on screen.
      */
     private fun bringViewsToFront() {
         if (isDestroyed || !::composeView.isInitialized) return
-        mainHandler.post {
-            if (!isDestroyed) reorderWindow()
+        val now = SystemClock.uptimeMillis()
+        if (now - lastRaiseAt < RAISE_DEBOUNCE_MS) return
+        lastRaiseAt = now
+        Choreographer.getInstance().postFrameCallback {
+            if (!isDestroyed) reorderWindow(attempt = 1)
         }
     }
 
-    private fun reorderWindow() {
+    private fun reorderWindow(attempt: Int) {
         if (isDestroyed || !::composeView.isInitialized) return
         isReordering = true
         try {
@@ -801,10 +801,10 @@ class AppWindow(
             runCatching { windowManager.removeViewImmediate(composeView) }
             val added = runCatching { windowManager.addView(composeView, params) }
             if (added.isFailure) {
-                wlog("front[$displayId]: add failed ${added.exceptionOrNull()?.message}")
+                wlog("front[$displayId]: add failed try=$attempt ${added.exceptionOrNull()?.message}")
                 runCatching { windowManager.removeViewImmediate(composeView) }
                 runCatching { windowManager.addView(composeView, params) }
-                    .onFailure { wlog("front[$displayId]: retry failed ${it.message}") }
+                    .onFailure { wlog("front[$displayId]: add failed twice ${it.message}") }
             }
             val textureView = surfaceView as? TextureView
             val preserved = savedSurfaceTexture
@@ -816,24 +816,29 @@ class AppWindow(
             isReordering = false
         }
         runCatching { SidebarService.bringToFront() }
-        wlog(
-            "front[$displayId]: w=${params.width} attached=${composeView.isAttachedToWindow} " +
-                "shown=${composeView.isShown}"
-        )
-        // A re-added window that never got a relayout draws nothing while still taking taps.
-        // Asking for one more layout is free when the window is healthy and is the only way back
-        // when it is not.
-        mainHandler.post {
-            if (isDestroyed || !::composeView.isInitialized) return@post
-            if (!composeView.isAttachedToWindow) return@post
-            runCatching { windowManager.updateViewLayout(composeView, params) }
-                .onFailure { wlog("front[$displayId]: relayout FAILED ${it.message}") }
-        }
+        // isAttachedToWindow is set by the first traversal of the new ViewRootImpl, so it is the
+        // exact probe for "this window will never draw".
+        mainHandler.postDelayed({
+            if (isDestroyed) return@postDelayed
+            if (composeView.isAttachedToWindow) {
+                wlog("front[$displayId]: raised try=$attempt")
+            } else {
+                wlog("front[$displayId]: no traversal try=$attempt, dropping it")
+                runCatching { windowManager.removeViewImmediate(composeView) }
+                if (attempt < 2) {
+                    reorderWindow(attempt + 1)
+                } else {
+                    wlog("front[$displayId]: DEAD after two re-adds")
+                }
+            }
+        }, REORDER_VERIFY_MS)
     }
 
     private fun moveToTop() {
         isTop = true
         YAMFManagerProxy.windowMovedToTop(displayId)
+        // The tap is the only thing that raises a window now. It is debounced and verified.
+        bringViewsToFront()
         // Pinned windows stay above everything that is not pinned.
         WindowService.raisePinnedWindows(displayId)
     }
