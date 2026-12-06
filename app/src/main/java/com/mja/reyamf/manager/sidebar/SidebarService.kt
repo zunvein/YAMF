@@ -36,6 +36,7 @@ import com.juanarton.batterysense.batterymonitorservice.ServiceState
 import com.juanarton.batterysense.batterymonitorservice.setServiceState
 import com.mja.reyamf.R
 import com.mja.reyamf.common.gson
+import com.mja.reyamf.common.model.LiveConfig
 import com.mja.reyamf.common.runMain
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -162,7 +163,7 @@ class SidebarService : Service() {
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun initSidebar() {
         val themedContext = ContextThemeWrapper(this, R.style.Theme_Reyamf)
-        config = gson.fromJson(YAMFManagerProxy.configJson, YAMFConfig::class.java)
+        config = gson.fromJson(LiveConfig.json ?: YAMFManagerProxy.configJson, YAMFConfig::class.java)
         pillWidthPx = (config.sidebarPillWidth * resources.displayMetrics.density)
             .toInt().coerceAtLeast(1)
 
@@ -368,7 +369,7 @@ class SidebarService : Service() {
     /** Read live so the switch applies without restarting the pill. */
     private fun pillTapEnabled(): Boolean {
         val live = runCatching {
-            gson.fromJson(YAMFManagerProxy.configJson, YAMFConfig::class.java)?.disablePillTap
+            gson.fromJson(LiveConfig.json ?: YAMFManagerProxy.configJson, YAMFConfig::class.java)?.disablePillTap
         }.getOrNull()
         return live?.let { !it } ?: !config.disablePillTap
     }

@@ -104,6 +104,11 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   returns while `isServiceRunning` is true, so the pill keeps the config it booted with and every
   slider looks dead. A real restart is `stopService` -> wait -> `startService` (see
   `MainViewModel.restartSidebar`).
+- The module in system_server is loaded at boot, so `YAMFManager` can be running an older
+  `Config` class than the freshly installed APK. `getConfigJson()` must return the raw
+  `configJson`, never `gson.toJson(config)`, or every field added by a newer APK is silently
+  dropped until the next reboot. The manager process keeps `LiveConfig.json` for the pill and
+  the dock, which run in that same process and must read it before the binder.
 - `resources.displayMetrics` in a service is the **app area**, not the screen: on this phone in
   landscape it is 1445x720 while the display is 1600x720 (camera cutout 80 px + nav bar 75 px).
   Placing an overlay from it leaves a gap after the notch. Use `Display.getRealSize()` for

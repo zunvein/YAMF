@@ -210,6 +210,8 @@ object YAMFManager : IYAMFManager.Stub() {
     private val taskDisplayMap = ConcurrentHashMap<Int, Int>()
 
     lateinit var config: Config
+    /** Raw JSON as written by the manager; survives fields this boot's class does not know. */
+    private var configJson: String = ""
     val isReady: Boolean
         get() = ::config.isInitialized
     val configFile = File("/data/system/reYAMF.json")
@@ -248,8 +250,10 @@ object YAMFManager : IYAMFManager.Stub() {
         }
 
         configFile.createNewFile()
+        val raw = runCatching { configFile.readText() }.getOrNull().orEmpty()
+        configJson = raw
         config = runCatching {
-            gson.fromJson(configFile.readText(), Config::class.java)
+            gson.fromJson(raw, Config::class.java)
         }.getOrNull() ?: Config()
         log(TAG, "config: $config")
         ensureSharedTaskStackListener()
@@ -703,7 +707,7 @@ object YAMFManager : IYAMFManager.Stub() {
                 startCmd?.let { pendingStartCmds[displayId] = it }
 
                 val bundle = Bundle().apply {
-                    putString("configJson", gson.toJson(config))
+                    putString("configJson", configJson.ifBlank { gson.toJson(config) })
                     putInt("width", width)
                     putInt("height", height)
                     putInt("dpi", newDpi)
@@ -742,10 +746,11 @@ object YAMFManager : IYAMFManager.Stub() {
     }
 
     override fun getConfigJson(): String {
-        return gson.toJson(config)
+        return configJson.ifBlank { gson.toJson(config) }
     }
 
     override fun updateConfig(newConfig: String) {
+        configJson = newConfig
         config = gson.fromJson(newConfig, Config::class.java)
         runMain {
             configFile.writeText(newConfig)

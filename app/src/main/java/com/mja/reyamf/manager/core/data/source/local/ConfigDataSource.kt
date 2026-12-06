@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.preference.PreferenceManager
 import com.mja.reyamf.common.gson
 import com.mja.reyamf.common.model.Config
+import com.mja.reyamf.common.model.LiveConfig
 import com.mja.reyamf.manager.services.YAMFManagerProxy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,7 @@ class ConfigDataSource @Inject constructor(
 ) {
     private companion object {
         const val KEY_USE_APP_LIST = "useAppList"
+        const val KEY_CONFIG_JSON = "configJson"
     }
 
     private val preferences: SharedPreferences =
@@ -37,8 +39,15 @@ class ConfigDataSource @Inject constructor(
         return true
     }
 
+    /** Last config JSON this app wrote; the binder copy may be an older shape until a reboot. */
+    fun rememberJson(json: String) {
+        preferences.edit().putString(KEY_CONFIG_JSON, json).apply()
+    }
+
     private fun loadConfig(): Config {
-        val json = YAMFManagerProxy.configJson
+        val json = LiveConfig.json
+            ?: preferences.getString(KEY_CONFIG_JSON, null)
+            ?: YAMFManagerProxy.configJson
         if (json.isBlank()) return Config()
 
         return runCatching {

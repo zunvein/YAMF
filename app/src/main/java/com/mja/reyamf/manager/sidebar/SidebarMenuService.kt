@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import com.mja.reyamf.common.model.Config as YAMFConfig
+import com.mja.reyamf.common.model.LiveConfig
 
 @AndroidEntryPoint
 class SidebarMenuService : LifecycleService() {
@@ -81,7 +82,7 @@ class SidebarMenuService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
-        config = gson.fromJson(YAMFManagerProxy.configJson, YAMFConfig::class.java)
+        config = gson.fromJson(LiveConfig.json ?: YAMFManagerProxy.configJson, YAMFConfig::class.java)
         isRightSide = config.sidebarPosition
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 

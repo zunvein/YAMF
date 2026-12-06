@@ -2,6 +2,7 @@ package com.mja.reyamf.manager.core.repository
 
 import com.mja.reyamf.common.gson
 import com.mja.reyamf.common.model.Config
+import com.mja.reyamf.common.model.LiveConfig
 import com.mja.reyamf.manager.core.data.source.local.ConfigDataSource
 import com.mja.reyamf.manager.core.data.source.local.deepCopy
 import com.mja.reyamf.manager.core.domain.repository.ISettingRepository
@@ -28,7 +29,12 @@ class SettingRepository @Inject constructor(
         hasLocalEdits = true
         val updated = transform(config.value.deepCopy())
         dataSource.updateConfig(updated)
-        YAMFManagerProxy.updateConfig(gson.toJson(updated))
+        val json = gson.toJson(updated)
+        // Same-process readers (pill, dock) take this copy: the binder one is re-serialized by
+        // the module class loaded at boot and drops fields a newer APK added.
+        LiveConfig.json = json
+        dataSource.rememberJson(json)
+        YAMFManagerProxy.updateConfig(json)
     }
 
     override fun setUseAppList(enabled: Boolean) {
