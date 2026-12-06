@@ -53,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -252,7 +253,8 @@ fun SidebarMenuScreen(
                             if (showPicker) showExtraTools = false
                         },
                         onAppClick = { appInfo -> animateAndRun { onAppClick(appInfo) } },
-                        onAppLongClick = { appInfo -> dockMenuApp = appInfo }
+                        onAppLongClick = { appInfo -> dockMenuApp = appInfo },
+                        onReorder = onReorder
                     )
                 } else {
                     // Left side: main card first, extra cards to its right
@@ -271,7 +273,8 @@ fun SidebarMenuScreen(
                             if (showPicker) showExtraTools = false
                         },
                         onAppClick = { appInfo -> animateAndRun { onAppClick(appInfo) } },
-                        onAppLongClick = { appInfo -> dockMenuApp = appInfo }
+                        onAppLongClick = { appInfo -> dockMenuApp = appInfo },
+                        onReorder = onReorder
                     )
 
                     if (showPicker) {
@@ -429,6 +432,13 @@ private fun MainSidebarCard(
                     )
                 }
             } else {
+                // Drag state lives here: the LazyColumn content lambda is not @Composable, so
+                // remember/mutableStateOf cannot be declared inside it.
+                var dragIndex by remember { mutableStateOf(-1) }
+                var dragOffset by remember { mutableFloatStateOf(0f) }
+                var dragMoved by remember { mutableStateOf(false) }
+                val rowHeightPx = with(LocalDensity.current) { 54.dp.toPx() }
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -437,11 +447,6 @@ private fun MainSidebarCard(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    var dragIndex by remember { mutableStateOf(-1) }
-                    var dragOffset by remember { mutableFloatStateOf(0f) }
-                    var dragMoved by remember { mutableStateOf(false) }
-                    val rowHeightPx = with(LocalDensity.current) { 54.dp.toPx() }
-
                     itemsIndexed(
                         items = apps,
                         key = { _, it -> "${it.userId}_${it.activityInfo.componentName.flattenToString()}" }
