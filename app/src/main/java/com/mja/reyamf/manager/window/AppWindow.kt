@@ -841,7 +841,11 @@ class AppWindow(
         isTop = true
         YAMFManagerProxy.windowMovedToTop(displayId)
         // The tap is the only thing that raises a window now. It is debounced and verified.
-        if (raiseOnTapEnabled()) bringViewsToFront()
+        if (raiseOnTapEnabled()) {
+            bringViewsToFront()
+        } else {
+            wlog("front[$displayId]: raise skipped (setting off)")
+        }
         // Pinned windows stay above everything that is not pinned.
         WindowService.raisePinnedWindows(displayId)
     }
@@ -1261,16 +1265,18 @@ class AppWindow(
         // is left in WindowManager but never laid out (mRelayoutCalled=false, mHasSurface=false).
         // That is the invisible window that still eats every tap over its area.
         runCatching {
-            if (!isMini && !isCollapsed) {
-                newDpi = dpiFor(width, height)
-                YAMFManagerProxy.resizeVirtualDisplay(displayId, width, height, newDpi)
-                surface.setDefaultBufferSize(width, height)
-                halfWidth = width % 2
-                halfHeight = height % 2
-            } else {
-                newDpi = dpiFor(width * 2 + halfWidth, height * 2 + halfHeight)
-                YAMFManagerProxy.resizeVirtualDisplay(displayId, width * 2 + halfWidth, height * 2 + halfHeight, newDpi)
-                surface.setDefaultBufferSize(width * 2 + halfWidth, height * 2 + halfHeight)
+            if (!isAnimatingSize) {
+                if (!isMini && !isCollapsed) {
+                    newDpi = dpiFor(width, height)
+                    YAMFManagerProxy.resizeVirtualDisplay(displayId, width, height, newDpi)
+                    surface.setDefaultBufferSize(width, height)
+                    halfWidth = width % 2
+                    halfHeight = height % 2
+                } else {
+                    newDpi = dpiFor(width * 2 + halfWidth, height * 2 + halfHeight)
+                    YAMFManagerProxy.resizeVirtualDisplay(displayId, width * 2 + halfWidth, height * 2 + halfHeight, newDpi)
+                    surface.setDefaultBufferSize(width * 2 + halfWidth, height * 2 + halfHeight)
+                }
             }
             if (windowSurface != null && windowSurfaceTexture === surface) {
                 // Re-attached with the SurfaceTexture the VirtualDisplay is already bound to (a
@@ -1535,8 +1541,34 @@ class AppWindow(
                                             }
                                         }
                                     }, 260)
+                                } else if (rotatedWhileCollapsed) {
+                                    // A real orientation change is a hard cut.
+                                    applyOrientationSize(place = true)
                                 } else {
-                                    applyOrientationSize(place = rotatedWhileCollapsed)
+                                    // Same orientation: the stored size never changed, only the
+                                    // width went to WRAP_CONTENT while collapsed. Going through
+                                    // applyOrientationSize() here set rotationSettling, which
+                                    // snaps the Compose size tween — that is why opening a
+                                    // window lost its grow/fade and looked flat.
+                                    updateWindowLayoutSize()
+                                    clampToScreen()
+                                    runCatching { windowManager.updateViewLayout(composeView, params) }
+                                    applyVirtualDisplaySize()
+                                    // Keep the display at the target size while the opening tween
+                                    // plays, then settle against the real view size.
+                                    sizeAnimationJob?.cancel()
+                                    isAnimatingSize = true
+                                    sizeAnimationJob = CoroutineScope(Dispatchers.Main).launch {
+                                        delay(300)
+                                        isAnimatingSize = false
+                                        if (!isDestroyed) {
+                                            clampToScreen()
+                                            runCatching {
+                                                windowManager.updateViewLayout(composeView, params)
+                                            }
+                                            applyVirtualDisplaySize()
+                                        }
+                                    }
                                 }
                                 // Every window is its own overlay and only changes z-order by
                                 // being re-added. That re-add is exactly what leaves a window
