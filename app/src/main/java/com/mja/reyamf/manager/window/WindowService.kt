@@ -75,19 +75,21 @@ class WindowService : LifecycleService() {
                 pinned.forEach { it.raiseOverlay() }
             }
         }
+        /**
+         * Closes the window running [packageName] and runs its normal teardown, so an app that got
+         * stuck on a dead display can be opened from the launcher again. False when none runs it.
+         */
+        fun closeWindowForPackage(packageName: String): Boolean {
+            val service = instance ?: return false
+            val window = service.activeWindows.values
+                .firstOrNull { it.packageName == packageName } ?: return false
+            Handler(Looper.getMainLooper()).post { window.performClose() }
+            return true
+        }
     }
 
     private val activeWindows = mutableMapOf<Int, AppWindow>()
 
-    /**
-     * Closes the window running [packageName] and tears its display down, so an app that got stuck
-     * on a dead display can be opened normally again. Returns false when no window runs it.
-     */
-    fun closeWindowForPackage(packageName: String): Boolean {
-        val window = activeWindows.values.firstOrNull { it.packageName == packageName } ?: return false
-        window.performClose()
-        return true
-    }
     private val displayManager by lazy { getSystemService(DISPLAY_SERVICE) as DisplayManager }
 
     /**
