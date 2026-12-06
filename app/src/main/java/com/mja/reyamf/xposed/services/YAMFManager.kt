@@ -179,7 +179,15 @@ object YAMFManager : IYAMFManager.Stub() {
         if (!isReady) return null
         if (packageName in forceStopDenyList) return null
         if (displayPackages.values.any { apps -> apps.any { it.packageName == packageName } }) {
-            return "window"
+            // Only trust the cache while the display still runs the package. A stale entry (the
+            // app process died, or the task was removed without the cleanup reaching here) used to
+            // block the user's own force stop forever, which is why a stuck app could not be killed.
+            val live = displayPackages.any { (displayId, apps) ->
+                apps.any { it.packageName == packageName } &&
+                    sessions.containsKey(displayId) &&
+                    displayHasTask(displayId, packageName, -1)
+            }
+            if (live) return "window"
         }
         return if (isTopAppOnDefaultDisplay(packageName)) "foreground" else null
     }
@@ -405,7 +413,14 @@ object YAMFManager : IYAMFManager.Stub() {
     fun findDisplayIdForPackage(packageName: String, userId: Int): Int? {
         val wanted = DisplayApp(packageName, userId)
         for ((displayId, packages) in displayPackages) {
-            if (sessions.containsKey(displayId) && wanted in packages) return displayId
+            if (wanted !in packages) continue
+            // The cache is only a hint. A session whose task is gone is what made a launch get
+            // redirected into a display that no longer runs the app, so the app could never be
+            // opened again (floating or from the launcher).
+            if (sessions.containsKey(displayId) && displayHasTask(displayId, packageName, userId)) {
+                return displayId
+            }
+            packages.remove(wanted)
         }
         val token = Binder.clearCallingIdentity()
         try {
@@ -428,6 +443,24 @@ object YAMFManager : IYAMFManager.Stub() {
             Binder.restoreCallingIdentity(token)
         }
         return null
+    }
+
+    /** True when [displayId] still has a root task running [packageName]. [userId] < 0 = any. */
+    private fun displayHasTask(displayId: Int, packageName: String, userId: Int): Boolean {
+        val token = Binder.clearCallingIdentity()
+        return try {
+            Instances.activityTaskManager.getAllRootTaskInfosOnDisplay(displayId).any { task ->
+                (userId < 0 || task.getObjectAs<Int>("userId") == userId) &&
+                    (task.topActivity?.packageName == packageName ||
+                        task.baseActivity?.packageName == packageName)
+            }
+        } catch (t: Throwable) {
+            // A failed query must not drop a live window.
+            log(TAG, "displayHasTask failed for display $displayId", t)
+            true
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
     }
 
     fun isTop(id: Int) = if (windowList.isNotEmpty()) windowList[0] == id else true
@@ -504,8 +537,15 @@ object YAMFManager : IYAMFManager.Stub() {
 
     fun notifyTaskRemoved(displayId: Int) {
         runMain {
+            // Telling the window process is best effort. It used to wrap the cleanup too, so one
+            // dead client left the session and its packages behind for the rest of the boot:
+            // every later launch of that app was redirected to a display that no longer ran it.
             runCatching {
                 forEachWindowClient { it.onTaskRemoved(displayId) }
+            }.onFailure {
+                log(TAG, "notifyTaskRemoved: client call failed for display $displayId", it)
+            }
+            runCatching {
                 pendingStartCmds.remove(displayId)
                 displayPackages.remove(displayId)
                 sessions.remove(displayId)?.release()
