@@ -18,13 +18,13 @@ import android.view.WindowManager
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -225,6 +225,11 @@ class SidebarService : Service() {
                 handleTouchEvent(event)
             }
             setContent {
+                // Only the part of the bar that stays on screen is drawn. The wrapper clips it,
+                // so a negative margin reads as a flat cut against the bezel with a rounded
+                // inner cap. Keep these inside the composition: `moving` is Compose state.
+                val barWidth = pillBar.thicknessDp + if (moving) 2.5f else 0f
+                val barVisible = (barWidth - pillBar.overhangDp).coerceAtLeast(0f)
                 Box(
                     modifier = Modifier.size(width = config.sidebarPillWidth.dp, height = config.sidebarPillHeight.dp),
                     contentAlignment = if (isRight) Alignment.CenterEnd else Alignment.CenterStart
@@ -235,20 +240,19 @@ class SidebarService : Service() {
                                 start = if (!isRight) pillBar.marginDp.dp else 0.dp,
                                 end = if (isRight) pillBar.marginDp.dp else 0.dp
                             )
-                            // Negative margin: the bar leaves the window at the screen edge and
-                            // the surface clips it, which reads as a flat cut against the bezel.
-                            .offset(
-                                x = if (isRight) pillBar.overhangDp.dp else (-pillBar.overhangDp).dp
-                            )
-                            .size(
-                                width = (pillBar.thicknessDp + if (moving) 2.5f else 0f).dp,
-                                height = config.sidebarPillHeight.dp
-                            )
-                            .clip(RoundedCornerShape(20.dp))
-                            // Held: the bar turns solid and thickens, so it is obvious that the pill
-                            // is now in move mode and the finger is repositioning it.
-                            .background(if (moving) Color(0xFF5B8DEF) else Color(pillColor))
-                    )
+                            .size(width = barVisible.dp, height = config.sidebarPillHeight.dp)
+                            .clipToBounds(),
+                        contentAlignment = if (isRight) Alignment.CenterStart else Alignment.CenterEnd
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = barWidth.dp, height = config.sidebarPillHeight.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                // Held: the bar turns solid and thickens, so it is obvious that the
+                                // pill is now in move mode and the finger is repositioning it.
+                                .background(if (moving) Color(0xFF5B8DEF) else Color(pillColor))
+                        )
+                    }
                 }
             }
         }

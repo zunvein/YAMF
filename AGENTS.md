@@ -97,9 +97,13 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   `FLAG_LAYOUT_NO_LIMITS` removes the clamp, so the pill now computes its own centred x and
   clamps its own y range.
 - The pill bar is drawn inside a window whose edge is the physical screen edge, so there is no
-  room below "flush": a negative margin is stored as `sidebarPillOverhang` and drawn with an
-  `offset`, which pushes the bar past the edge where the window surface clips it. Keep `-1` in
-  `sidebarPillMargin` as the "unset" marker; never overload it with a real value.
+  room below "flush": a negative margin is stored as `sidebarPillOverhang` and drawn by clipping
+  a full-width bar to `thickness - overhang` from the inner side, which reads as a flat cut
+  against the bezel. Keep `-1` in `sidebarPillMargin` as the "unset" marker; never overload it.
+- `startService` on a running `SidebarService` does not re-run `initSidebar`: `onStartCommand`
+  returns while `isServiceRunning` is true, so the pill keeps the config it booted with and every
+  slider looks dead. A real restart is `stopService` -> wait -> `startService` (see
+  `MainViewModel.restartSidebar`).
 - `resources.displayMetrics` in a service is the **app area**, not the screen: on this phone in
   landscape it is 1445x720 while the display is 1600x720 (camera cutout 80 px + nav bar 75 px).
   Placing an overlay from it leaves a gap after the notch. Use `Display.getRealSize()` for

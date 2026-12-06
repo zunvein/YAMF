@@ -135,7 +135,10 @@ class MainViewModel @Inject constructor(
 
     private fun restartSidebar(delayMillis: Long) {
         viewModelScope.launch {
-            startSidebarService()
+            // startService on a running service only re-delivers onStartCommand, and that
+            // returns early while isServiceRunning is true: the pill kept the old config and
+            // every slider looked dead until the dock was opened. Stop it for real.
+            context.stopService(Intent(context, SidebarService::class.java))
             delay(delayMillis)
             startSidebarService()
         }
