@@ -6,6 +6,9 @@ package com.mja.reyamf.manager.window
  */
 object WindowGeometry {
 
+    /** Largest overhang the margin slider can ask for, in dp. */
+    const val OVERHANG_MAX_DP = 16
+
     const val CORNER_NONE = -1
     const val CORNER_TOP_LEFT = 0
     const val CORNER_TOP_RIGHT = 1
@@ -69,14 +72,23 @@ object WindowGeometry {
     fun cornerOffsetY(corner: Int, halfRange: Int): Int =
         if (corner == CORNER_BOTTOM_LEFT || corner == CORNER_BOTTOM_RIGHT) halfRange else -halfRange
 
-    /** Edge pill bar size in dp, clamped so the bar always fits inside the pill's touch box. */
-    fun pillBar(pillWidthDp: Int, thicknessDp: Float, marginDp: Int): PillBar {
+    /**
+     * Edge pill bar size in dp. A negative margin is an overhang: the bar is pushed past the
+     * screen edge and the window surface clips it, so only `thickness - overhang` stays visible.
+     */
+    fun pillBar(
+        pillWidthDp: Int,
+        thicknessDp: Float,
+        marginDp: Int,
+        overhangDp: Int
+    ): PillBar {
         val margin = marginDp.coerceIn(0, (pillWidthDp - 2).coerceAtLeast(0))
+        val overhang = overhangDp.coerceIn(0, OVERHANG_MAX_DP)
         val thickness = thicknessDp.coerceIn(1f, (pillWidthDp - margin).coerceAtLeast(1).toFloat())
-        return PillBar(marginDp = margin, thicknessDp = thickness)
+        return PillBar(marginDp = margin, overhangDp = overhang, thicknessDp = thickness)
     }
 
-    data class PillBar(val marginDp: Int, val thicknessDp: Float)
+    data class PillBar(val marginDp: Int, val overhangDp: Int, val thicknessDp: Float)
 
     /** Vertical offset (px) of the dock panel, clamped so it never leaves the screen. */
     fun dockOffsetY(screenH: Int, panelH: Int, anchorPx: Int, shiftPx: Int): Int =

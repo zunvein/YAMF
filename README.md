@@ -43,7 +43,8 @@ That split is what keeps scrolling inside a window smooth.
 
 ### Sidebar
 
-- Edge pill: width, height, thickness, gap from the screen edge (0 = flush),
+- Edge pill: width, height, thickness (up to 16 dp), gap from the screen edge (0 = flush,
+  negative = the bar is pushed past the edge and clipped by it),
   transparency, left or right, draggable up and down (position saved per orientation).
 - Dock panel: width, height, vertical offset, pinned apps, app picker with search,
   per-window state badges (visible / minimized / parked), extra tools.

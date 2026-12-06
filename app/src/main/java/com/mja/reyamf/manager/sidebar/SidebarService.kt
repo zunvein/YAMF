@@ -18,6 +18,7 @@ import android.view.WindowManager
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -211,8 +212,9 @@ class SidebarService : Service() {
         // -1 is the "unset" marker for the gap, so both fall back to the shipped look.
         val pillBar = WindowGeometry.pillBar(
             pillWidthDp = config.sidebarPillWidth,
-            thicknessDp = config.sidebarPillThickness.takeIf { it in 1f..10f } ?: 3.5f,
-            marginDp = config.sidebarPillMargin.takeIf { it >= 0 } ?: 5
+            thicknessDp = config.sidebarPillThickness.takeIf { it in 1f..16f } ?: 3.5f,
+            marginDp = config.sidebarPillMargin.takeIf { it >= 0 } ?: 5,
+            overhangDp = config.sidebarPillOverhang
         )
         val owner = OverlayLifecycleOwner()
         lifecycleOwner = owner
@@ -232,6 +234,11 @@ class SidebarService : Service() {
                             .padding(
                                 start = if (!isRight) pillBar.marginDp.dp else 0.dp,
                                 end = if (isRight) pillBar.marginDp.dp else 0.dp
+                            )
+                            // Negative margin: the bar leaves the window at the screen edge and
+                            // the surface clips it, which reads as a flat cut against the bezel.
+                            .offset(
+                                x = if (isRight) pillBar.overhangDp.dp else (-pillBar.overhangDp).dp
                             )
                             .size(
                                 width = (pillBar.thicknessDp + if (moving) 2.5f else 0f).dp,

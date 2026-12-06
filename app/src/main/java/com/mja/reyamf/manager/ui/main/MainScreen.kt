@@ -458,7 +458,7 @@ private fun SidebarCard(
 
                     var pillThickness by remember(config.sidebarPillThickness) {
                         mutableFloatStateOf(
-                            config.sidebarPillThickness.takeIf { it in 1f..10f } ?: 3.5f
+                            config.sidebarPillThickness.takeIf { it in 1f..16f } ?: 3.5f
                         )
                     }
                     Column {
@@ -475,13 +475,16 @@ private fun SidebarCard(
                             onValueChangeFinished = {
                                 viewModel.setSidebarPillThickness(pillThickness)
                             },
-                            valueRange = 1f..8f,
-                            steps = 13
+                            valueRange = 1f..16f,
+                            steps = 29
                         )
                     }
 
-                    var pillMargin by remember(config.sidebarPillMargin) {
-                        mutableIntStateOf(config.sidebarPillMargin.takeIf { it >= 0 } ?: 5)
+                    var pillEdge by remember(config.sidebarPillMargin, config.sidebarPillOverhang) {
+                        mutableIntStateOf(
+                            (config.sidebarPillMargin.takeIf { it >= 0 } ?: 5) -
+                                    config.sidebarPillOverhang
+                        )
                     }
                     Column {
                         Row(
@@ -489,15 +492,23 @@ private fun SidebarCard(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(stringResource(R.string.sidebar_pill_margin))
-                            Text(if (pillMargin == 0) "flush" else "$pillMargin dp")
+                            Text(
+                                when {
+                                    pillEdge == 0 -> "flush"
+                                    pillEdge > 0 -> "$pillEdge dp"
+                                    -pillEdge >= pillThickness -> "${-pillEdge} dp outside (hidden)"
+                                    else -> "${-pillEdge} dp outside"
+                                }
+                            )
                         }
                         Slider(
-                            value = pillMargin.toFloat(),
-                            onValueChange = { pillMargin = it.toInt() },
+                            value = pillEdge.toFloat(),
+                            onValueChange = { pillEdge = it.toInt() },
                             onValueChangeFinished = {
-                                viewModel.setSidebarPillMargin(pillMargin)
+                                viewModel.setSidebarPillEdge(pillEdge)
                             },
-                            valueRange = 0f..16f
+                            valueRange = -16f..16f,
+                            steps = 31
                         )
                     }
 

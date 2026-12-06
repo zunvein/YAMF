@@ -116,8 +116,13 @@ class MainViewModel @Inject constructor(
         restartSidebar(delayMillis = 500)
     }
 
-    fun setSidebarPillMargin(margin: Int) {
-        settingUseCase.updateConfig { it.copy(sidebarPillMargin = margin) }
+    fun setSidebarPillEdge(edge: Int) {
+        settingUseCase.updateConfig {
+            it.copy(
+                sidebarPillMargin = edge.coerceAtLeast(0),
+                sidebarPillOverhang = (-edge).coerceAtLeast(0)
+            )
+        }
         restartSidebar(delayMillis = 500)
     }
 

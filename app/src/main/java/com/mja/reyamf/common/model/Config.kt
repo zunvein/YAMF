@@ -78,8 +78,10 @@ data class Config(
     var sidebarPillHeight: Int = 75,
     /** Edge pill bar thickness in dp; 0 when unset (falls back to 3.5). */
     var sidebarPillThickness: Float = 0f,
-    /** Gap between the edge pill and the screen edge in dp; -1 when unset (falls back to 5). */
+    /** Gap between the edge pill bar and the screen edge in dp; -1 when unset (falls back to 5). */
     var sidebarPillMargin: Int = -1,
+    /** How far the pill bar is pushed past the screen edge in dp (slider values below 0). */
+    var sidebarPillOverhang: Int = 0,
     /** Vertical shift of the dock panel from its default anchor, in dp. */
     var sidebarDockOffset: Int = 0,
     var windowRoundedCorner: Int = 20,
