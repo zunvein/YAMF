@@ -297,6 +297,12 @@ class SidebarService : Service() {
             lastTapUpTime = 0L
             return true
         }
+        if (!pillTapEnabled()) {
+            // Games: the pill is a drag handle only. No tap opens the dock, no double tap restores
+            // a window; dragging still opens it.
+            lastTapUpTime = 0L
+            return true
+        }
         val now = System.currentTimeMillis()
         if (now - lastTapUpTime < DOUBLE_TAP_MS) {
             // Second tap: bring back the last minimized window instead of opening the menu.
@@ -320,6 +326,14 @@ class SidebarService : Service() {
             openMenu()
         }
         return true
+    }
+
+    /** Read live so the switch applies without restarting the pill. */
+    private fun pillTapEnabled(): Boolean {
+        val live = runCatching {
+            gson.fromJson(YAMFManagerProxy.configJson, YAMFConfig::class.java)?.disablePillTap
+        }.getOrNull()
+        return live?.let { !it } ?: !config.disablePillTap
     }
 
     private fun openMenu() {

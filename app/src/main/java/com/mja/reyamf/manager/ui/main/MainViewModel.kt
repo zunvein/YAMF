@@ -84,6 +84,10 @@ class MainViewModel @Inject constructor(
         restartSidebar(delayMillis = 500)
     }
 
+    fun setPillTapEnabled(enabled: Boolean) {
+        settingUseCase.updateConfig { it.copy(disablePillTap = !enabled) }
+    }
+
     fun setSidebarWidth(width: Int) {
         settingUseCase.updateConfig { it.copy(sidebarWidth = width) }
         restartSidebar(delayMillis = 500)

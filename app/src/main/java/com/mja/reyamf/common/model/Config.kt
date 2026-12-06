@@ -43,6 +43,11 @@ data class Config(
      * field existed must mean "raise on tap", which is the shipped default.
      */
     var disableRaiseOnTap: Boolean = false,
+    /**
+     * Inverted for the same reason as [disableRaiseOnTap]: absent must mean "a tap opens the dock".
+     * When true the pill is a drag handle only, which is what games need.
+     */
+    var disablePillTap: Boolean = false,
     /** Landscape window placement: 0=center, 1=left, 2=right, 3=follow sidebar. */
     var landscapeWindowPlacement: Int = 3,
     /** Minimum distance from the landscape screen edge, in dp. */

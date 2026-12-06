@@ -335,6 +335,18 @@ private fun SidebarCard(
                         )
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(stringResource(R.string.pill_tap_to_open))
+                        Switch(
+                            checked = !config.disablePillTap,
+                            onCheckedChange = viewModel::setPillTapEnabled
+                        )
+                    }
+
                     Button(
                         onClick = viewModel::launchSidebar,
                         modifier = Modifier.fillMaxWidth()
