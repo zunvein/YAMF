@@ -30,7 +30,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -449,6 +452,7 @@ private fun MainSidebarCard(
                 val currentApps by rememberUpdatedState(apps)
                 val currentReorder by rememberUpdatedState(onReorder)
                 val currentLongClick by rememberUpdatedState(onAppLongClick)
+                val currentTap by rememberUpdatedState(onAppClick)
 
                 LazyColumn(
                     modifier = Modifier
@@ -469,15 +473,24 @@ private fun MainSidebarCard(
                                 .graphicsLayer { translationY = if (isDragging) dragOffset else 0f }
                                 .zIndex(if (isDragging) 1f else 0f)
                                 .pointerInput(key) {
-                                    detectDragGesturesAfterLongPress(
-                                        onDragStart = {
-                                            dragKey = key
-                                            dragOffset = 0f
-                                            dragMoved = false
-                                        },
-                                        onDrag = { change, delta ->
+                                    // One gesture, three outcomes: tap opens the app, a long press
+                                    // without movement opens the actions card, a long press that
+                                    // moves reorders. It cannot be split between clickable and a
+                                    // drag detector: clickable consumes the UP, which cancels the
+                                    // drag and made the card appear only after a small movement.
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        val longPress = awaitLongPressOrCancellation(down.id)
+                                        if (longPress == null) {
+                                            currentTap(appInfo)
+                                            return@awaitEachGesture
+                                        }
+                                        dragKey = key
+                                        dragOffset = 0f
+                                        dragMoved = false
+                                        val finished = drag(longPress.id) { change ->
                                             change.consume()
-                                            dragOffset += delta.y
+                                            dragOffset += change.positionChange().y
                                             if (abs(dragOffset) > rowHeightPx / 3f) dragMoved = true
                                             val list = currentApps
                                             val from = list.indexOfFirst { appKeyOf(it) == key }
@@ -493,25 +506,17 @@ private fun MainSidebarCard(
                                                     dragOffset -= step * rowHeightPx
                                                 }
                                             }
-                                        },
-                                        onDragEnd = {
-                                            // Hold without moving is the actions menu; a drag only
-                                            // reorders.
-                                            if (!dragMoved) currentLongClick(appInfo)
-                                            dragKey = null
-                                            dragOffset = 0f
-                                        },
-                                        onDragCancel = {
-                                            dragKey = null
-                                            dragOffset = 0f
                                         }
-                                    )
+                                        if (finished && !dragMoved) currentLongClick(appInfo)
+                                        dragKey = null
+                                        dragOffset = 0f
+                                    }
                                 }
                         ) {
                             SidebarAppItem(
                                 appInfo = appInfo,
                                 state = windowStates[appInfo.activityInfo.packageName] ?: -1,
-                                onClick = { onAppClick(appInfo) },
+                                onClick = null,
                                 onLongClick = null
                             )
                         }
@@ -601,7 +606,7 @@ private fun ExtraToolsCard(
 private fun SidebarAppItem(
     appInfo: AppInfo,
     state: Int,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -618,13 +623,21 @@ private fun SidebarAppItem(
         }
     }
 
+    // The dock item is driven by the pointerInput in MainSidebarCard (tap / hold / drag); this
+    // clickable is only for callers that do not install one.
+    val clickModifier = if (onClick != null || onLongClick != null) {
+        Modifier.combinedClickable(
+            onClick = { onClick?.invoke() },
+            onLongClick = onLongClick
+        )
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = Modifier
             .size(46.dp)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            ),
+            .then(clickModifier),
         contentAlignment = Alignment.Center
     ) {
         val bitmap = remember(iconDrawable) {
