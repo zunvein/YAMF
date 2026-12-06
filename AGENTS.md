@@ -41,12 +41,25 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   window's clamp range (`|params.x| >= maxX - margin`) is always true for a window as large as
   the screen, so every drag that reached an edge used to shrink it, and the collapsed icon
   inherited the same path.
-- Window z-order is add order. A window is its own overlay and only raises itself with
-  `removeViewImmediate` + `addView`; a pinned window is re-raised by
-  `WindowService.raisePinnedWindows()` after any other window comes to the front.
+- Window z-order is add order, so raising a window means `removeViewImmediate` + `addView`.
+  Do not do that to raise a window on this ROM — read the ghost-window gotcha first. Expand,
+  `onTopDisplayChanged` and `moveToTop` deliberately do **not** re-add any more; only pinning
+  (`WindowService.raisePinnedWindows()`) and the sidebar's restore still re-add.
 
 ## Gotchas
 
+- **Re-adding an overlay to raise it can leave an invisible window that eats every tap.**
+  `dumpsys window windows` then shows the right `mAttrs` next to `mRelayoutCalled=false`,
+  `mLayoutSeq=-1`, `mHaveFrame=false`, `mHasSurface=false`, and the next `addView` of that same
+  view fails with `has already been added to the window manager`. The app inside keeps running
+  (audio plays, injected touches still scroll it) while nothing is drawn, because the window
+  never got a surface. Two re-adds 91 ms apart (expand + `onTopDisplayChanged`) triggered it
+  reliably. The fix was to stop re-adding: expand only resizes. If a raise is ever needed again,
+  check dumpsys after the re-add, and keep every TextureView surface callback exception-proof —
+  a throw inside `doDie()`'s detach aborts `WindowManagerGlobal.doRemoveView()` and poisons the
+  view for the rest of the process' life.
+- Window order is creation order now. The expanded window can sit under the other one; that is
+  the deliberate trade for the ghost above, not a bug to "fix" by re-adding.
 - `ActivityStarterHook` must not redirect a launch whose source activity already
   lives on the target display. Aborting it cancels `startActivityForResult` and
   drops the caller task and its `ActivityOptions`; that is why taps on Instagram

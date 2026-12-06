@@ -21,14 +21,22 @@ That split is what keeps scrolling inside a window smooth.
 - Slim title bar: back, app icon and label (label can be hidden), one overflow menu.
 - Drag from the title bar or the bottom strip, with fling.
 - **Small mode**: per-axis width/height scale, dpi follows the width so the app keeps
-  its dp viewport. Enter it from the menu or by dragging the window into a screen corner
-  (the bar previews it and vibrates before you let go); leave it with the menu toggle or a
-  tap on the title bar.
+  its dp viewport. Enter it from the menu, from a corner drop, or by dragging the window into
+  a corner that is configured for Small; leave it with the menu toggle or a tap on the title
+  bar.
 - **Minimize** (hide, keeps rendering) and **minimize to background** (task parked
   behind the display's home task, activity stops). Hidden windows park themselves on
   screen off.
-- **Collapse** to a draggable icon; **pin on top** so a window stays above the others.
+- **Collapse** to a draggable icon that snaps to a screen side and takes the next free slot
+  on that side, so two collapsed windows never stack on one spot. **Pin on top** so a window
+  stays above the others.
+- **Corner drop actions**: each of the four screen corners has its own action — Default,
+  Small, Fullscreen, Minimize, Minimize to background, Pin, Keyboard, Collapse, Close, None.
+  The title bar previews the action and vibrates while the finger is inside the zone.
 - Resize handle, fullscreen, close.
+- Window order is the order the windows were opened: tapping or expanding one does not raise
+  it (see `AGENTS.md` — re-adding a window to raise it is exactly what produced the invisible
+  window). Pinning raises, and the sidebar's restore brings the last minimized one back.
 - Per-orientation size memory; landscape placement (center / left / right / follow the
   sidebar) with an edge margin; window size is clamped to the screen it opens on.
 - Rounded corners, animation speed, optional keyboard inside the window.
@@ -40,6 +48,7 @@ That split is what keeps scrolling inside a window smooth.
 - Dock panel: width, height, vertical offset, pinned apps, app picker with search,
   per-window state badges (visible / minimized / parked), extra tools.
 - One overlay window. When the panel is closed nothing on screen intercepts touches.
+- Double-tap the pill to restore the last minimized window.
 
 ### System hooks
 
