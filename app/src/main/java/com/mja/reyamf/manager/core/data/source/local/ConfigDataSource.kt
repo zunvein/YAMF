@@ -16,11 +16,10 @@ import javax.inject.Singleton
 
 @Singleton
 class ConfigDataSource @Inject constructor(
-    @ApplicationContext context: Context
+    @ApplicationContext private val context: Context
 ) {
     private companion object {
         const val KEY_USE_APP_LIST = "useAppList"
-        const val KEY_CONFIG_JSON = "configJson"
     }
 
     private val preferences: SharedPreferences =
@@ -40,14 +39,16 @@ class ConfigDataSource @Inject constructor(
     }
 
     /** Last config JSON this app wrote; the binder copy may be an older shape until a reboot. */
-    fun rememberJson(json: String) {
-        preferences.edit().putString(KEY_CONFIG_JSON, json).apply()
+    fun rememberJson(json: String) = LiveConfig.store(context, json)
+
+    /** Freshest config JSON, or null when nothing was stored yet. */
+    fun latestConfig(): Config? {
+        val json = LiveConfig.stored(context) ?: return null
+        return runCatching { gson.fromJson(json, Config::class.java)?.deepCopy() }.getOrNull()
     }
 
     private fun loadConfig(): Config {
-        val json = LiveConfig.json
-            ?: preferences.getString(KEY_CONFIG_JSON, null)
-            ?: YAMFManagerProxy.configJson
+        val json = LiveConfig.stored(context) ?: YAMFManagerProxy.configJson
         if (json.isBlank()) return Config()
 
         return runCatching {

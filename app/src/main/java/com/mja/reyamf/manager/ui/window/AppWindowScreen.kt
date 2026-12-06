@@ -72,7 +72,6 @@ fun AppWindowScreen(
     isMini: Boolean,
     isSmall: Boolean,
     isRotating: Boolean,
-    isClosing: Boolean,
     taskIcon: Bitmap?,
     taskLabel: String,
     windowWidthDp: Dp,
@@ -103,20 +102,12 @@ fun AppWindowScreen(
     }
 
     val windowScale by animateFloatAsState(
-        targetValue = when {
-            isClosing -> 0.7f
-            isOpening -> 0.8f
-            else -> 1f
-        },
+        targetValue = if (isOpening) 0.8f else 1f,
         animationSpec = tween(200, easing = FastOutSlowInEasing),
         label = "windowScale"
     )
     val windowAlpha by animateFloatAsState(
-        targetValue = when {
-            isClosing -> 0f
-            isOpening -> 0f
-            else -> 1f
-        },
+        targetValue = if (isOpening) 0f else 1f,
         animationSpec = tween(200, easing = FastOutSlowInEasing),
         label = "windowAlpha"
     )

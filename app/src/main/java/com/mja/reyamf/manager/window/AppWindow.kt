@@ -97,8 +97,12 @@ class AppWindow(
         private const val RAISE_DEBOUNCE_MS = 300L
         /** A re-add that has not been laid out by now never will be. */
         private const val REORDER_VERIFY_MS = 200L
+
+        /** Close animation length; the window is removed when it ends. */
+        private const val CLOSE_ANIM_MS = 200L
         /** Collapse / expand / close tween is 200ms; leave it alone for longer than that. */
         private const val RAISE_QUIET_MS = 400L
+
         /** Square at each screen corner (dp) where a dropped window turns Small. */
         private const val CORNER_ZONE_DP = 72f
         /** A stored window size below these is a broken state, not a user choice. */
@@ -357,7 +361,6 @@ class AppWindow(
                         isMini = isMini,
                         isSmall = smallMode,
                         isRotating = rotationSettling,
-                        isClosing = isClosing,
                         taskIcon = taskIcon,
                         taskLabel = taskLabel,
                         windowWidthDp = previewWidthDp,
@@ -496,12 +499,24 @@ class AppWindow(
         sizeAnimationJob = null
         if (config.animationSpeed <= 0f) {
             onDestroy()
-        } else {
-            isClosing = true
-            CoroutineScope(Dispatchers.Main).launch {
-                delay(200)
-                onDestroy()
-            }
+            return
+        }
+        isClosing = true
+        // Animate the view, not only the Compose state: a window restored by a re-add could skip
+        // the Compose tween, so its close looked instant while a window expanded from the icon
+        // still animated. A View animation always runs, and it scales the app surface together
+        // with the chrome.
+        runCatching {
+            composeView.animate()
+                .scaleX(0.7f)
+                .scaleY(0.7f)
+                .alpha(0f)
+                .setDuration(CLOSE_ANIM_MS)
+                .start()
+        }
+        CoroutineScope(Dispatchers.Main).launch {
+            delay(CLOSE_ANIM_MS)
+            onDestroy()
         }
     }
 

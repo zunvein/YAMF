@@ -82,7 +82,7 @@ class SidebarMenuService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
-        config = gson.fromJson(LiveConfig.json ?: YAMFManagerProxy.configJson, YAMFConfig::class.java)
+        config = gson.fromJson(LiveConfig.stored(this) ?: YAMFManagerProxy.configJson, YAMFConfig::class.java)
         isRightSide = config.sidebarPosition
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 

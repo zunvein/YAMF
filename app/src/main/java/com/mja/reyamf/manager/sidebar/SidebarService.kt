@@ -163,7 +163,7 @@ class SidebarService : Service() {
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun initSidebar() {
         val themedContext = ContextThemeWrapper(this, R.style.Theme_Reyamf)
-        config = gson.fromJson(LiveConfig.json ?: YAMFManagerProxy.configJson, YAMFConfig::class.java)
+        config = gson.fromJson(LiveConfig.stored(this) ?: YAMFManagerProxy.configJson, YAMFConfig::class.java)
         pillWidthPx = (config.sidebarPillWidth * resources.displayMetrics.density)
             .toInt().coerceAtLeast(1)
 
@@ -374,7 +374,7 @@ class SidebarService : Service() {
     /** Read live so the switch applies without restarting the pill. */
     private fun pillTapEnabled(): Boolean {
         val live = runCatching {
-            gson.fromJson(LiveConfig.json ?: YAMFManagerProxy.configJson, YAMFConfig::class.java)?.disablePillTap
+            gson.fromJson(LiveConfig.stored(this) ?: YAMFManagerProxy.configJson, YAMFConfig::class.java)?.disablePillTap
         }.getOrNull()
         return live?.let { !it } ?: !config.disablePillTap
     }
@@ -412,7 +412,11 @@ class SidebarService : Service() {
             }
         }
 
-        YAMFManagerProxy.updateConfig(gson.toJson(config))
+        val json = gson.toJson(config)
+        // The pill is a config writer too: keep the shared copy in sync or the next restart
+        // reads the manager's older JSON and the pill jumps back to its previous spot.
+        LiveConfig.store(this, json)
+        YAMFManagerProxy.updateConfig(json)
         return true
     }
 
