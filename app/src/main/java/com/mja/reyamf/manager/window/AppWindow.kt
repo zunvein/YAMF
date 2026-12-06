@@ -95,6 +95,8 @@ class AppWindow(
         private const val RAISE_DEBOUNCE_MS = 300L
         /** A re-add that has not been laid out by now never will be. */
         private const val REORDER_VERIFY_MS = 200L
+        /** Collapse / expand / close tween is 200ms; leave it alone for longer than that. */
+        private const val RAISE_QUIET_MS = 400L
         /** Square at each screen corner (dp) where a dropped window turns Small. */
         private const val CORNER_ZONE_DP = 72f
         /** A stored window size below these is a broken state, not a user choice. */
@@ -201,6 +203,13 @@ class AppWindow(
     private var windowRecomposer: Recomposer? = null
     private var recomposeJob: Job? = null
     private var lastRaiseAt = 0L
+
+    /**
+     * Last time the window changed state in a way that runs an animation (collapse, expand,
+     * close, Small). Raising re-adds the view, which detaches the ComposeView and freezes
+     * whatever animation is running, so a raise is not allowed to interrupt one.
+     */
+    private var lastStateChangeAt = 0L
 
     /** Window re-adds go through the queue, never through the touch dispatch that asked for one. */
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -379,6 +388,7 @@ class AppWindow(
                             collapsedWindowY = params.y
                             collapsedOrientation = orientation
                             wlog("collapse[$displayId]: x=${params.x} y=${params.y} hidden=$isHidden")
+                            lastStateChangeAt = SystemClock.uptimeMillis()
                             isCollapsed = true
                             updateWindowLayoutSize()
                             placeCollapsedIcon()
@@ -474,6 +484,7 @@ class AppWindow(
 
     fun performClose() {
         if (isClosing || isDestroyed) return
+        lastStateChangeAt = SystemClock.uptimeMillis()
         sizeAnimationJob?.cancel()
         sizeAnimationJob = null
         if (config.animationSpeed <= 0f) {
@@ -570,6 +581,7 @@ class AppWindow(
      */
     private fun toggleSmall() {
         if (isDestroyed) return
+        lastStateChangeAt = SystemClock.uptimeMillis()
         pendingCorner = WindowGeometry.CORNER_NONE
         if (smallMode) exitSmall() else enterSmall()
     }
@@ -787,6 +799,11 @@ class AppWindow(
         if (isDestroyed || !::composeView.isInitialized) return
         val now = SystemClock.uptimeMillis()
         if (now - lastRaiseAt < RAISE_DEBOUNCE_MS) return
+        // Re-adding detaches the ComposeView, and a detached view stops advancing its frame
+        // clock: an in-flight collapse/expand/close tween freezes and the user sees it vanish.
+        // With two windows every tap on a bar is a raise, which is why only the multi-window
+        // case lost those animations.
+        if (isClosing || isAnimatingSize || now - lastStateChangeAt < RAISE_QUIET_MS) return
         lastRaiseAt = now
         Choreographer.getInstance().postFrameCallback {
             if (!isDestroyed) reorderWindow(attempt = 1)
@@ -1513,6 +1530,7 @@ class AppWindow(
                                         "hidden=$isHidden x=${params.x} y=${params.y}"
                                 )
                                 isCollapsed = false
+                                lastStateChangeAt = SystemClock.uptimeMillis()
                                 // The icon tap is an explicit "show me": a window left mid-close
                                 // or hidden must come back visible and touchable. Without this
                                 // the expanded window can sit invisible while still eating taps.
