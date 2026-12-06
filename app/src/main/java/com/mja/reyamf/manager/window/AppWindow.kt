@@ -798,17 +798,21 @@ class AppWindow(
     private fun bringViewsToFront() {
         if (isDestroyed || !::composeView.isInitialized) return
         val now = SystemClock.uptimeMillis()
-        if (now - lastRaiseAt < RAISE_DEBOUNCE_MS) return
-        // Re-adding detaches the ComposeView, and a detached view stops advancing its frame
-        // clock: an in-flight collapse/expand/close tween freezes and the user sees it vanish.
-        // With two windows every tap on a bar is a raise, which is why only the multi-window
-        // case lost those animations.
-        if (isClosing || isAnimatingSize || now - lastStateChangeAt < RAISE_QUIET_MS) return
+        if (!canRaiseNow(now)) return
         lastRaiseAt = now
         Choreographer.getInstance().postFrameCallback {
             if (!isDestroyed) reorderWindow(attempt = 1)
         }
     }
+
+    /**
+     * A raise re-adds the view, which detaches the ComposeView and freezes any tween that is
+     * running, so it is not allowed while the window is animating or just about to.
+     */
+    private fun canRaiseNow(now: Long = SystemClock.uptimeMillis()): Boolean =
+        !isClosing && !isAnimatingSize &&
+            now - lastStateChangeAt >= RAISE_QUIET_MS &&
+            now - lastRaiseAt >= RAISE_DEBOUNCE_MS
 
     private fun reorderWindow(attempt: Int) {
         if (isDestroyed || !::composeView.isInitialized) return
@@ -855,10 +859,15 @@ class AppWindow(
     }
 
     private fun moveToTop() {
+        val raise = raiseOnTapEnabled()
+        // Never claim the top spot for a raise that is not going to happen. isTop used to be set
+        // while the re-add was suppressed (right after an expand), so the window believed it was
+        // in front while it was still behind and every later tap on it was ignored.
+        if (raise && !canRaiseNow()) return
         isTop = true
         YAMFManagerProxy.windowMovedToTop(displayId)
         // The tap is the only thing that raises a window now. It is debounced and verified.
-        if (raiseOnTapEnabled()) {
+        if (raise) {
             bringViewsToFront()
         } else {
             wlog("front[$displayId]: raise skipped (setting off)")
