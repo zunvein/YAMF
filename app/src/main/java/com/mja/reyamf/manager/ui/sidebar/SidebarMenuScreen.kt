@@ -30,10 +30,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
-import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -472,25 +469,24 @@ private fun MainSidebarCard(
                             modifier = Modifier
                                 .graphicsLayer { translationY = if (isDragging) dragOffset else 0f }
                                 .zIndex(if (isDragging) 1f else 0f)
+                                // Tap and hold are the clickable's job: it knows how to tell a tap
+                                // from a scroll. The drag detector sits *inside* it, so it sees
+                                // the events first once the long press fires and can take over
+                                // for a reorder.
+                                .combinedClickable(
+                                    onClick = { currentTap(appInfo) },
+                                    onLongClick = { currentLongClick(appInfo) }
+                                )
                                 .pointerInput(key) {
-                                    // One gesture, three outcomes: tap opens the app, a long press
-                                    // without movement opens the actions card, a long press that
-                                    // moves reorders. It cannot be split between clickable and a
-                                    // drag detector: clickable consumes the UP, which cancels the
-                                    // drag and made the card appear only after a small movement.
-                                    awaitEachGesture {
-                                        val down = awaitFirstDown(requireUnconsumed = false)
-                                        val longPress = awaitLongPressOrCancellation(down.id)
-                                        if (longPress == null) {
-                                            currentTap(appInfo)
-                                            return@awaitEachGesture
-                                        }
-                                        dragKey = key
-                                        dragOffset = 0f
-                                        dragMoved = false
-                                        val finished = drag(longPress.id) { change ->
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = {
+                                            dragKey = key
+                                            dragOffset = 0f
+                                            dragMoved = false
+                                        },
+                                        onDrag = { change, delta ->
                                             change.consume()
-                                            dragOffset += change.position.y - change.previousPosition.y
+                                            dragOffset += delta.y
                                             if (abs(dragOffset) > rowHeightPx / 3f) dragMoved = true
                                             val list = currentApps
                                             val from = list.indexOfFirst { appKeyOf(it) == key }
@@ -506,11 +502,16 @@ private fun MainSidebarCard(
                                                     dragOffset -= step * rowHeightPx
                                                 }
                                             }
+                                        },
+                                        onDragEnd = {
+                                            dragKey = null
+                                            dragOffset = 0f
+                                        },
+                                        onDragCancel = {
+                                            dragKey = null
+                                            dragOffset = 0f
                                         }
-                                        if (finished && !dragMoved) currentLongClick(appInfo)
-                                        dragKey = null
-                                        dragOffset = 0f
-                                    }
+                                    )
                                 }
                         ) {
                             SidebarAppItem(
