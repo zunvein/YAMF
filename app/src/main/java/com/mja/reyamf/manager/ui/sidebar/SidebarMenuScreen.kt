@@ -150,7 +150,6 @@ fun SidebarMenuScreen(
         dockMenuApp?.let { target ->
             DockActionsCard(
                 packageName = target.activityInfo.packageName,
-                widthDp = panelWidthDp,
                 onCloseWindow = {
                     dockMenuApp = null
                     onKillWindow(target)
@@ -300,14 +299,15 @@ fun SidebarMenuScreen(
 @Composable
 private fun DockActionsCard(
     packageName: String,
-    widthDp: Int,
     onCloseWindow: () -> Unit,
     onRemoveFromDock: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = modifier.width(widthDp.dp),
+        // Deliberately not the panel width: the dock is a narrow vertical strip of icons, and a
+        // card that narrow wrapped every button into a sliver.
+        modifier = modifier.width(208.dp),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
