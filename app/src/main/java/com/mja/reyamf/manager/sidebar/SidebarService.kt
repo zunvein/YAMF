@@ -301,6 +301,12 @@ class SidebarService : Service() {
         val wasMovable = movable
         movable = false
         moving = false
+        if (wasMovable) {
+            // The pill was held and dragged: releasing ends the move. It is neither a swipe-in nor
+            // a tap, so the dock must not open just because the finger travelled inward.
+            lastTapUpTime = 0L
+            return true
+        }
         val isRight = config.sidebarPosition
         val deltaY = abs(event.rawY - initialTouchY)
         val deltaX = if (isRight) (initialTouchX - event.rawX) else (event.rawX - initialTouchX)
