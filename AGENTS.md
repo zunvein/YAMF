@@ -31,6 +31,11 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   activity's `screenOrientation`; the Rotate menu item sets it by hand. A locked window
   ignores the phone rotation for its size and only re-clamps. A fixed-landscape app must get
   a landscape-shaped VirtualDisplay at creation, never a portrait one.
+- `orientation` records the phone rotation at creation, so it can disagree with the window's
+  shape (the landscape slot is 210x400). Rotate and `setRequestedOrientation` must compare
+  against the window's real shape (`WindowOrientation.shapeOf`), never `orientation`: the
+  phone-keyed Rotate made the first tap in landscape reshape to portrait again (same shape,
+  re-centred, app re-flowed at the other dpi) and only the second tap rotated the window.
 - A task that leaves a VirtualDisplay for display 0 must end up fullscreen
   (`moveTaskToMainDisplay`). `moveRootTaskToDisplay` alone keeps the freeform mode
   and strands the app as a floating-sized window with no chrome; the launcher then
@@ -175,6 +180,11 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   release, remembers that side plus a vertical offset, and `rotate()` re-places it on the same
   side instead of running the window placement logic. Its clamp uses `Display.getSize()`, the
   app area, so it cannot sit under the cutout or the navigation bar.
+- A View/Compose alpha does not reach the `SurfaceView`'s own layer: fading the ComposeView
+  during collapse left the app content fully visible until the composable was disposed, then
+  it vanished in one frame. Collapse and minimize fade `params.alpha` (window alpha is
+  inherited by the surface's child layer) and only shrink the window params after the fade
+  out, with the content swap instant (`Crossfade` spec 0 when collapsing).
 - A rotation is one hard cut, never a tween. `AppWindow.rotate()` sets `rotationSettling`, which
   makes the Compose size animation snap and ignores surface-driven VirtualDisplay resizes until
   the settle job (300ms) lifts it; the clamp then runs against the *target* size, not the view

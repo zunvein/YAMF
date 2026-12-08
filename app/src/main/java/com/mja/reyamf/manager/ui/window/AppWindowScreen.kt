@@ -155,7 +155,10 @@ fun AppWindowScreen(
     ) {
         Crossfade(
             targetState = isCollapsed,
-            animationSpec = tween(200, easing = FastOutSlowInEasing),
+            // Collapsing fades the whole window out first (AppWindow.collapse), so the content
+            // swap must be instant: animating it inside the 46dp icon window showed the old
+            // content squeezed there instead of a fade. Expanding still crossfades as it grows.
+            animationSpec = tween(if (isCollapsed) 0 else 200, easing = FastOutSlowInEasing),
             label = "collapsedCrossfade"
         ) { collapsed ->
             if (collapsed) {

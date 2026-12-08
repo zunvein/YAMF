@@ -54,6 +54,21 @@ class WindowOrientationTest {
     }
 
     @Test
+    fun `rotate targets the opposite of the window shape, not the phone rotation`() {
+        // This phone's landscape slot is 210x400: a landscape phone opens a portrait-shaped
+        // window. The first Rotate must target landscape; keying it off the phone rotation made
+        // it reshape to portrait again (same shape, re-centred, other dpi) and only the second
+        // tap actually rotated the window.
+        assertEquals(0, WindowOrientation.shapeOf(210f, 400f))
+        assertEquals(1, WindowOrientation.oppositeShape(210f, 400f))
+        assertEquals(1, WindowOrientation.shapeOf(400f, 210f))
+        assertEquals(0, WindowOrientation.oppositeShape(400f, 210f))
+        // A square counts as portrait, so Rotate always changes the aspect ratio.
+        assertEquals(0, WindowOrientation.shapeOf(300f, 300f))
+        assertEquals(1, WindowOrientation.oppositeShape(300f, 300f))
+    }
+
+    @Test
     fun `fit keeps the aspect ratio when the screen is narrower`() {
         // 600x360 landscape on a 400dp-wide portrait screen.
         val (w, h) = WindowOrientation.fitInto(600f, 360f, maxWidth = 400f, maxHeight = 800f)

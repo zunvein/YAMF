@@ -1,6 +1,9 @@
 package com.mja.reyamf.manager.window
 
 import android.annotation.SuppressLint
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.BroadcastReceiver
 import android.content.ContentValues
 import android.content.Context
@@ -38,6 +41,7 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.animation.PathInterpolator
 import androidx.annotation.RequiresApi
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.compose.runtime.getValue
@@ -105,6 +109,11 @@ class AppWindow(
 
         /** Close animation length; the window is removed when it ends. */
         private const val CLOSE_ANIM_MS = 200L
+        /** Collapse fades the whole window out, swaps to the icon, then fades the icon in. */
+        private const val COLLAPSE_FADE_OUT_MS = 200L
+        private const val COLLAPSE_FADE_IN_MS = 160L
+        /** Minimize and restore fade the window where it is; the app surface follows. */
+        private const val MINIMIZE_FADE_MS = 160L
         /** Collapse / expand / close tween is 200ms; leave it alone for longer than that. */
         private const val RAISE_QUIET_MS = 400L
 
@@ -163,6 +172,12 @@ class AppWindow(
     private var iconOnRight = false
     private var iconY = 0
     private var isClosing by mutableStateOf(false)
+    /** True from the first frame of the collapse fade until the icon is in place. */
+    private var isCollapsing = false
+    /** Animates params.alpha, the only alpha that also reaches the app's surface layer. */
+    private var alphaAnimation: ValueAnimator? = null
+    /** Bumped on every cancel so an interrupted fade's continuation never runs. */
+    private var alphaAnimationToken = 0
 
     private var taskIcon by mutableStateOf<Bitmap?>(null)
     private var taskLabel by mutableStateOf("")
@@ -419,15 +434,7 @@ class AppWindow(
                             performClose()
                         },
                         onCollapse = {
-                            collapsedWindowX = params.x
-                            collapsedWindowY = params.y
-                            collapsedOrientation = orientation
-                            wlog("collapse[$displayId]: x=${params.x} y=${params.y} hidden=$isHidden")
-                            lastStateChangeAt = SystemClock.uptimeMillis()
-                            isCollapsed = true
-                            YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_COLLAPSED)
-                            updateWindowLayoutSize()
-                            placeCollapsedIcon()
+                            collapse()
                         },
                         onClose = {
                             performClose()
@@ -521,6 +528,8 @@ class AppWindow(
     fun performClose() {
         if (isClosing || isDestroyed) return
         lastStateChangeAt = SystemClock.uptimeMillis()
+        // A running collapse/minimize fade must not shrink or hide the window after this.
+        cancelWindowFade()
         sizeAnimationJob?.cancel()
         sizeAnimationJob = null
         if (config.animationSpeed <= 0f) {
@@ -546,6 +555,55 @@ class AppWindow(
         }
     }
 
+    /**
+     * Fades the whole window by animating params.alpha. A Compose or View alpha does not reach
+     * the SurfaceView's own layer, so fading the view left the app's content fully visible until
+     * the composable was disposed — the collapse looked like the window kept its content and then
+     * vanished in one frame. Window alpha is inherited by the surface's child layer (that is why
+     * [hideWindow] really hides the app), so this is the only knob that fades chrome and app
+     * together.
+     */
+    private fun fadeWindow(to: Float, durationMs: Long, onEnd: (() -> Unit)? = null) {
+        cancelWindowFade()
+        val token = alphaAnimationToken
+        if (isDestroyed || !::composeView.isInitialized ||
+            durationMs <= 0L || config.animationSpeed <= 0f
+        ) {
+            applyWindowAlpha(to)
+            onEnd?.invoke()
+            return
+        }
+        val animator = ValueAnimator.ofFloat(params.alpha, to).apply {
+            duration = durationMs
+            interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
+            addUpdateListener { applyWindowAlpha(it.animatedValue as Float) }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    // A cancelled fade must not run its continuation: it would shrink a window
+                    // the user has already expanded again, or hide a restored one.
+                    if (token != alphaAnimationToken) return
+                    alphaAnimation = null
+                    applyWindowAlpha(to)
+                    onEnd?.invoke()
+                }
+            })
+        }
+        alphaAnimation = animator
+        animator.start()
+    }
+
+    private fun cancelWindowFade() {
+        alphaAnimationToken++
+        alphaAnimation?.cancel()
+        alphaAnimation = null
+    }
+
+    private fun applyWindowAlpha(alpha: Float) {
+        if (isDestroyed || !::composeView.isInitialized) return
+        params.alpha = alpha.coerceIn(0f, 1f)
+        runCatching { windowManager.updateViewLayout(composeView, params) }
+    }
+
     fun onDestroy() {
         if (isDestroyed) return
         isDestroyed = true
@@ -557,6 +615,7 @@ class AppWindow(
         runCatching {
             sizeAnimationJob?.cancel()
             sizeAnimationJob = null
+            cancelWindowFade()
             xAnimation?.cancel()
             yAnimation?.cancel()
             velocityTracker?.recycle()
@@ -913,11 +972,48 @@ class AppWindow(
     }
 
     /**
+     * Collapse to the floating icon. The window fades out at its real size first (window alpha
+     * fades the app surface too), then the layout shrinks to the icon and moves it to the edge
+     * while it is invisible, then the icon fades in. Shrinking the params in the same frame as
+     * the crossfade squeezed the outgoing content into the 46dp icon window, so the crossfade
+     * had nothing to show and the window content looked like it just disappeared.
+     */
+    private fun collapse(
+        restoreX: Int = params.x,
+        restoreY: Int = params.y,
+        source: String = "menu"
+    ) {
+        if (isCollapsed || isCollapsing || isClosing || isDestroyed) return
+        if (!::composeView.isInitialized) return
+        lastStateChangeAt = SystemClock.uptimeMillis()
+        collapsedWindowX = restoreX
+        collapsedWindowY = restoreY
+        collapsedOrientation = orientation
+        wlog(
+            "collapse[$displayId]: $source x=${params.x} y=${params.y} " +
+                "restore=$restoreX,$restoreY hidden=$isHidden"
+        )
+        isCollapsing = true
+        fadeWindow(0f, COLLAPSE_FADE_OUT_MS) {
+            isCollapsing = false
+            if (isDestroyed) return@fadeWindow
+            isCollapsed = true
+            YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_COLLAPSED)
+            updateWindowLayoutSize()
+            placeCollapsedIcon()
+            fadeWindow(1f, COLLAPSE_FADE_IN_MS)
+        }
+    }
+
+    /**
      * Brings a collapsed window back to its expanded form. Shared by the icon tap and the dock,
      * which is the only way back for a window whose floating icon is covered by another one.
      */
     fun expandFromCollapsed() {
-        if (!isCollapsed || isDestroyed) return
+        if (!isCollapsed || isCollapsing || isDestroyed) return
+        // A collapse fade may still be running when the icon is tapped again; its continuation
+        // must not shrink the window back down after this expand.
+        cancelWindowFade()
         // The icon skips the orientation size swap on purpose, so a phone that rotated while
         // collapsed leaves the window with the old shape and the virtual display with the old
         // size.
@@ -1071,9 +1167,16 @@ class AppWindow(
         isHidden = true
         WindowService.noteWindowHidden(displayId)
         YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_MINIMIZED)
-        params.alpha = 0f
+        // Untouchable right away: the fade is visual only, and an already-hidden window must
+        // never eat a tap while it plays.
         params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         runCatching { windowManager.updateViewLayout(composeView, params) }
+        fadeWindow(0f, MINIMIZE_FADE_MS) {
+            // A restore during the fade cancels this continuation; only a still-hidden window
+            // may finish disappearing.
+            if (!isHidden || isDestroyed) return@fadeWindow
+            applyWindowAlpha(0f)
+        }
     }
 
     /**
@@ -1118,9 +1221,11 @@ class AppWindow(
         rotate(currentPhoneRotation())
         // A window hidden in landscape can land half off the portrait screen.
         clampToScreen()
-        params.alpha = 1f
         params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         runCatching { windowManager.updateViewLayout(composeView, params) }
+        // Fade in from whatever alpha the minimize fade left behind, so a quick restore never
+        // flashes the window at full opacity.
+        if (params.alpha < 1f) fadeWindow(1f, MINIMIZE_FADE_MS) else applyWindowAlpha(1f)
         // A restored window must also come to the front; otherwise it stays under the window
         // the user opened last and looks invisible.
         bringViewsToFront()
@@ -1191,7 +1296,13 @@ class AppWindow(
             return
         }
         lastStateChangeAt = SystemClock.uptimeMillis()
-        reshapeTo(if (orientation == 1) 0 else 1)
+        // The target is the opposite of the window's own shape, never the other phone
+        // orientation's shape: this phone's landscape slot is 210x400 (portrait-shaped), so
+        // keying this off `orientation` made the first tap in landscape a no-op that re-centred
+        // the window and re-flowed the app at the other dpi; only the second tap rotated it.
+        val target = WindowOrientation.oppositeShape(previewWidthDp.value, previewHeightDp.value)
+        wlog("rotateShape[$displayId]: shape=${1 - target} -> $target orientation=$orientation")
+        reshapeTo(target)
     }
 
     /**
@@ -1202,7 +1313,7 @@ class AppWindow(
     fun applyRequestedShape(shape: Int) {
         if (isDestroyed) return
         if (shape != 0 && shape != 1) return
-        if (shape == orientation) return
+        if (shape == currentShape()) return
         lastStateChangeAt = SystemClock.uptimeMillis()
         wlog("requestedShape[$displayId]: app -> $shape")
         reshapeTo(shape)
@@ -1210,13 +1321,16 @@ class AppWindow(
 
     /** Swaps the window to [target] (0 portrait, 1 landscape), fitted to the screen. */
     private fun reshapeTo(target: Int) {
-        if (target == orientation) return
+        // Small scales both axes by the same factor, so the shape is unchanged by leaving it.
+        if (target == currentShape()) return
         if (smallMode) exitSmall()
         val currentW = previewWidthDp.value
         val currentH = previewHeightDp.value
+        val from = WindowOrientation.shapeOf(currentW, currentH)
         // Remember what the shape we are leaving had, so a later phone rotation in auto mode
-        // (or a second Rotate) restores a sane size instead of the pre-rotate one.
-        if (orientation == 1) {
+        // (or a second Rotate) restores a sane size instead of the pre-rotate one. The shape,
+        // not `orientation`: a landscape phone opens this window portrait-shaped.
+        if (from == 1) {
             landscapeWidthDp = currentW
             landscapeHeightDp = currentH
         } else {
@@ -1271,6 +1385,10 @@ class AppWindow(
             }
         }
     }
+
+    /** The window's own shape (0 portrait, 1 landscape), independent of the phone rotation. */
+    private fun currentShape(): Int =
+        WindowOrientation.shapeOf(previewWidthDp.value, previewHeightDp.value)
 
     /** Fits a dp size on the current screen, keeping the aspect ratio. */
     private fun fitSizeToScreen(widthDp: Float, heightDp: Float): Pair<Float, Float> {
@@ -1826,13 +1944,7 @@ class AppWindow(
                             WindowGeometry.ACTION_COLLAPSE -> {
                                 // Same rule: the corner was the trigger, not the destination, so
                                 // un-collapsing goes back to where the drag started.
-                                collapsedWindowX = dragStartX
-                                collapsedWindowY = dragStartY
-                                collapsedOrientation = orientation
-                                wlog("collapse[$displayId]: corner=$corner x=${params.x} y=${params.y} hidden=$isHidden")
-                                isCollapsed = true
-                                updateWindowLayoutSize()
-                                placeCollapsedIcon()
+                                collapse(dragStartX, dragStartY, "corner=$corner")
                             }
                             WindowGeometry.ACTION_CLOSE -> performClose()
                             // ACTION_NONE (and any unknown value): leave it where it landed.

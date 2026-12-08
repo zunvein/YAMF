@@ -62,6 +62,17 @@ object WindowOrientation {
         else -> if (phoneLandscape) 1 else 0
     }
 
+    /** Shape (0 portrait, 1 landscape) of a window that is [width]x[height]. */
+    fun shapeOf(width: Float, height: Float): Int = if (width > height) 1 else 0
+
+    /**
+     * Shape the Rotate menu item targets: the opposite of the window's own shape. It must not
+     * be keyed off the phone rotation: this phone's landscape slot is 210x400 (portrait-shaped),
+     * so in landscape the first Rotate used to reshape to portrait again — same shape, window
+     * re-centred, app re-flowed at the other dpi — and only the second tap rotated it.
+     */
+    fun oppositeShape(width: Float, height: Float): Int = 1 - shapeOf(width, height)
+
     /** Shape an app's setRequestedOrientation asks for: 1 landscape, 0 portrait, -1 no reshape. */
     fun shapeForRequest(requestedOrientation: Int): Int = when (requestedOrientation) {
         ORIENTATION_LANDSCAPE,
