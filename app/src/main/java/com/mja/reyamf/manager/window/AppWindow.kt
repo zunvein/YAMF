@@ -178,6 +178,8 @@ class AppWindow(
      * survives a phone rotation.
      */
     private var orientationLock by mutableIntStateOf(WindowOrientation.AUTO)
+    /** True when the launched activity declared a fixed orientation; Rotate would fight it. */
+    private var appOrientationFixed = false
     /** Size this window last had in each orientation; rotating restores the matching one. */
     private var portraitWidthDp = 0f
     private var portraitHeightDp = 0f
@@ -299,6 +301,7 @@ class AppWindow(
         val rotation = display?.rotation ?: Surface.ROTATION_0
         val phoneLandscape = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
         orientationLock = configBundle.getInt("orientationLock", WindowOrientation.AUTO)
+        appOrientationFixed = configBundle.getBoolean("appOrientationFixed", false)
         orientation = WindowOrientation.shapeFor(orientationLock, phoneLandscape)
         refreshScreenSize()
         // The vertical offset is a preference per phone orientation, not per window shape: a
@@ -382,6 +385,7 @@ class AppWindow(
                         isSnapArmed = snapArmed,
                         snapAction = snapAction,
                         isPinned = isPinned,
+                        canRotate = !appOrientationFixed,
                         onTogglePin = {
                             togglePin()
                         },
@@ -1173,6 +1177,12 @@ class AppWindow(
      */
     fun rotateShape() {
         if (isDestroyed) return
+        if (appOrientationFixed) {
+            // The app declares portrait/landscape: resizing its display makes the app rotate
+            // the display instead, and the view and the touch coordinates stop matching.
+            wlog("rotateShape[$displayId]: app has a fixed orientation, ignored")
+            return
+        }
         lastStateChangeAt = SystemClock.uptimeMillis()
         if (smallMode) exitSmall()
         val currentW = previewWidthDp.value

@@ -706,11 +706,21 @@ object YAMFManager : IYAMFManager.Stub() {
                 // the window's shape to the app's declared orientation and fit it on screen.
                 val orientationLock = windowLockFor(startCmd)
                 val landscape = WindowOrientation.shapeFor(orientationLock, phoneLandscape) == 1
-                val wantedWidthDp = if (landscape) config.defaultWindowWidthLandscape else config.defaultWindowWidth
-                val wantedHeightDp = if (landscape) config.defaultWindowHeightLandscape else config.defaultWindowHeight
-                val (widthDp, heightDp) = fitToScreen(
-                    wantedWidthDp.toFloat(), wantedHeightDp.toFloat(), density
-                )
+                var wantedWidthDp = if (landscape) config.defaultWindowWidthLandscape.toFloat() else config.defaultWindowWidth.toFloat()
+                var wantedHeightDp = if (landscape) config.defaultWindowHeightLandscape.toFloat() else config.defaultWindowHeight.toFloat()
+                // The config slot can hold a size of the wrong shape (this phone's landscape
+                // defaults are 210x400). A landscape window must be wider than tall, whatever
+                // the slot says; otherwise a sensorLandscape game opens portrait.
+                if (landscape && wantedWidthDp <= wantedHeightDp) {
+                    val swap = wantedWidthDp
+                    wantedWidthDp = wantedHeightDp
+                    wantedHeightDp = swap
+                } else if (!landscape && wantedWidthDp >= wantedHeightDp) {
+                    val swap = wantedWidthDp
+                    wantedWidthDp = wantedHeightDp
+                    wantedHeightDp = swap
+                }
+                val (widthDp, heightDp) = fitToScreen(wantedWidthDp, wantedHeightDp, density)
                 val reduceDpi = if (landscape) config.reduceDpiLandscape else config.reduceDPI
                 val width = (widthDp * density).toInt()
                 val height = (heightDp * density).toInt()
@@ -730,7 +740,7 @@ object YAMFManager : IYAMFManager.Stub() {
                     config.flags or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
                 )
                 val displayId = virtualDisplay.display.displayId
-                log(TAG, "createWindow: display=$displayId ${width}x$height dpi=$newDpi cmd=$startCmd")
+                log(TAG, "createWindow: display=$displayId ${width}x$height dpi=$newDpi lock=$orientationLock cmd=$startCmd")
                 (Instances.windowManager as WindowManagerHidden).setDisplayImePolicy(
                     displayId,
                     if (config.showImeInWindow) WindowManagerHidden.DISPLAY_IME_POLICY_LOCAL
@@ -769,6 +779,7 @@ object YAMFManager : IYAMFManager.Stub() {
                     putInt("height", height)
                     putInt("dpi", newDpi)
                     putInt("orientationLock", orientationLock)
+                    putBoolean("appOrientationFixed", orientationLock != WindowOrientation.AUTO)
                 }
                 dispatchWindowCreated(displayId, bundle)
             }.onFailure {

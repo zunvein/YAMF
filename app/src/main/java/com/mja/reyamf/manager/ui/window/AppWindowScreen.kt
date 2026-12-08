@@ -81,6 +81,7 @@ fun AppWindowScreen(
     isSnapArmed: Boolean,
     snapAction: Int,
     isPinned: Boolean,
+    canRotate: Boolean,
     onTogglePin: () -> Unit,
     onShowKeyboard: () -> Unit,
     onBack: () -> Unit,
@@ -229,6 +230,7 @@ fun AppWindowScreen(
                                         onRotate = onRotate,
                                         onTogglePin = onTogglePin,
                                         isPinned = isPinned,
+                                        canRotate = canRotate,
                                         onShowKeyboard = onShowKeyboard,
                                         onFullscreen = onFullscreen,
                                         onCollapse = onCollapse,
@@ -320,6 +322,7 @@ private fun TitleBar(
     onRotate: () -> Unit,
     onTogglePin: () -> Unit,
     isPinned: Boolean,
+    canRotate: Boolean,
     onShowKeyboard: () -> Unit,
     onFullscreen: () -> Unit,
     onCollapse: () -> Unit,
@@ -473,19 +476,21 @@ private fun TitleBar(
                         onToggleSmall()
                     }
                 )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.rotate)) },
-                    leadingIcon = {
-                        Icon(
-                            painterResource(R.drawable.baseline_restart_alt_24),
-                            contentDescription = null
-                        )
-                    },
-                    onClick = {
-                        menuOpen = false
-                        onRotate()
-                    }
-                )
+                if (canRotate) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.rotate)) },
+                        leadingIcon = {
+                            Icon(
+                                painterResource(R.drawable.baseline_restart_alt_24),
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onRotate()
+                        }
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.pin_on_top)) },
                     leadingIcon = {
