@@ -18,7 +18,9 @@
   phone rotation does not undo it.
 - Tapping the floating app's card in recents brings the floating window forward
   (expands a collapsed icon, reveals a minimized window) instead of going fullscreen.
-- The virtual display's home is a YAMF activity (empty, black), not launcher3.
+- The virtual display's home stays `com.android.launcher3`; replacing it with an activity of
+  the window process is reverted (it made the process resources follow the VD and the window
+  shrank to zero, which crashed system_server).
 
 ## Acceptance criteria
 - Opening a `screenOrientation=landscape|sensorLandscape|reverseLandscape|userLandscape`
@@ -30,9 +32,9 @@
 - Tapping the recents card of a window's task does not move the task to display 0;
   the window comes to the front instead. The log line is
   `recents: task=N is the window on display=D, restoring the window`.
-- A window's display home is `com.mja.reyamf/.manager.window.DisplayHomeActivity`;
-  `dumpsys activity activities` no longer shows a launcher3 task on that display.
-- If the home relaunch fails, the original launcher3 launch still runs (fallback).
+- A window's display home stays `com.android.launcher3`; `DisplayHomeActivity` is removed.
+- `resizeVirtualDisplay` rejects a non-positive size on the system_server side, so a bad frame
+  from the window process can no longer kill the phone.
 
 ## Non-goals
 - Overriding the app's own `screenOrientation` (we shape the display; the app still
@@ -46,17 +48,18 @@
 - No Room schema change. No config field change.
 
 ## Edge cases
-- Home launch without a display id, or for a display that is not a YAMF session:
-  leave the launch untouched (launcher3 stays).
+- The secondary home launch is left to the system (`com.android.launcher3`).
 - Recents card for a task that is no longer in a session: untouched.
 - Rotate while collapsed: not reachable (the menu is on the expanded title bar).
 - Rotate while Small: leave Small first, then swap, like `rotate()` does.
-- Locked window and phone rotation: re-clamp and re-place, never swap the stored size.
+- Locked window and phone rotation: refresh the screen size and re-place a collapsed icon;
+  never swap the stored size and never re-layout.
 
 ## Risks
-- A wrong display id in the home hook could start our activity on the phone display;
-  guarded by `displayId != DEFAULT_DISPLAY` and `sessions.containsKey(displayId)`.
-- The home relaunch aborts the system launch only after the replacement started.
+- Hosting an activity of the window process on the VD reconfigures that process' resources to
+  the VD; this is why the home replacement is gone.
+- A non-positive VirtualDisplay size kills system_server; the guard in `resizeVirtualDisplay`
+  and the check in `applyVirtualDisplaySize` are both required.
 - The recents hook returns `START_ABORTED` for a task that belongs to a YAMF display;
   any other task passes through untouched.
 

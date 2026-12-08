@@ -605,6 +605,12 @@ class AppWindow(
         val wPx = previewWidthDp.value.dpToPx().toInt()
         val hPx = previewHeightDp.value.dpToPx().toInt()
         val dpi = dpiFor(wPx, hPx)
+        // DisplayManagerService throws on a non-positive size, and that throw happens on the
+        // system_server main thread. A zero frame must never leave this process.
+        if (wPx <= 0 || hPx <= 0 || dpi <= 0) {
+            wlog("vd[$displayId]: skip resize ${wPx}x${hPx}@$dpi")
+            return
+        }
         newDpi = dpi
         if (surfaceView is TextureView) {
             (surfaceView as TextureView).surfaceTexture?.setDefaultBufferSize(wPx, hPx)
@@ -1119,28 +1125,14 @@ class AppWindow(
         if (isDestroyed) return
         val newOrientation = if (rotation == 1 || rotation == 3) 1 else 0
         if (orientationLock != WindowOrientation.AUTO) {
-            // The shape is pinned (a landscape-only app, or the user pressed Rotate). A phone
-            // rotation only changes the screen the window is clamped against; swapping to the
-            // other orientation's remembered size would undo the pin.
-            val oldW = screenW
-            val oldH = screenH
-            refreshScreenSize()
-            val screenChanged = oldW != screenW || oldH != screenH
-            if (!screenChanged && rotation == loggedRotation) return
+            // A pinned shape ignores the phone rotation: swapping to the other orientation's
+            // remembered size would undo the pin. Nothing else may run here either — this is
+            // called on every rotation callback and on every title-bar touch, and clamping in
+            // it fed the window's own size back into the VirtualDisplay.
+            if (rotation == loggedRotation) return
             loggedRotation = rotation
-            if (isCollapsed) {
-                placeCollapsedIcon()
-                return
-            }
-            // Re-place only when the screen really changed: a reveal also calls rotate(), and
-            // re-running the landscape placement there would undo a manual drag.
-            if (screenChanged && orientation == 1) applyLandscapePlacement()
-            clampToScreen()
-            runCatching { windowManager.updateViewLayout(composeView, params) }
-            wlog(
-                "rotate[$displayId]: locked=$orientationLock keep=$orientation " +
-                    "screen=${screenW}x$screenH"
-            )
+            refreshScreenSize()
+            if (isCollapsed) placeCollapsedIcon()
             return
         }
         // The default display reports a change for every configuration change, including the IME
@@ -1247,7 +1239,8 @@ class AppWindow(
         val size = screenSize()
         val maxWidth = (size.x / density - 8f).coerceAtLeast(120f)
         val maxHeight = (size.y / density - TITLE_BAR_HEIGHT_DP - 12f).coerceAtLeast(160f)
-        return WindowOrientation.fitInto(widthDp, heightDp, maxWidth, maxHeight)
+        val (w, h) = WindowOrientation.fitInto(widthDp, heightDp, maxWidth, maxHeight)
+        return w.coerceAtLeast(MIN_WINDOW_WIDTH_DP) to h.coerceAtLeast(MIN_WINDOW_HEIGHT_DP)
     }
 
     /**

@@ -57,11 +57,14 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   a windowed app opened from recents went fullscreen and left the window showing its display's
   home. `ActivityStarterHook` aborts that call for a task in `taskDisplayMap` and restores the
   window instead. Do not remove the hook without reproducing the fullscreen bug first.
-- Every VirtualDisplay gets a home task. On this phone the resolver picks
-  `com.android.launcher3` (the OEM launcher does not register for secondary displays), so a
-  launcher process ran behind every window. The `CATEGORY_SECONDARY_HOME` launch is replaced
-  with `DisplayHomeActivity`; the replacement is started before the original is aborted, so a
-  failed relaunch falls back to the system home.
+- `VirtualDisplay.resize()` throws `IllegalArgumentException` for a non-positive size, and the
+  throw runs on the system_server main thread: one zero frame from the window process
+  soft-rebooted the phone. `YAMFManager.resizeVirtualDisplay` rejects `<= 0` and wraps the call;
+  `applyVirtualDisplaySize` refuses to send it. Do not remove either guard.
+- Do not host an activity of the window process on a VirtualDisplay. `DisplayHomeActivity` on
+  the VD made the process' resources follow the VD (`screen=720x1445` became the VD size), so
+  every geometry calculation used the window's own size and shrank it to zero. The display's
+  home stays `com.android.launcher3`.
 - The manager and the window process must agree on the first size: the manager fits the
   default to the screen (`WindowOrientation.fitInto`) and passes width/height in the bundle;
   `AppWindow` uses the bundle instead of recomputing. Clamping the two axes independently

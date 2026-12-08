@@ -2,16 +2,13 @@ package com.mja.reyamf.xposed.hook
 
 import android.app.ActivityManager
 import android.app.ActivityOptions
-import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.IPackageManagerHidden
 import android.content.pm.PackageManager
 import android.content.pm.PackageManagerHidden
 import android.os.Binder
-import android.os.Bundle
 import android.os.UserHandle
-import android.view.Display
 import com.mja.reyamf.common.runMain
 import com.mja.reyamf.xposed.compat.XpParam
 import com.mja.reyamf.xposed.compat.argTypes
@@ -50,10 +47,6 @@ object ActivityStarterHook {
 
     /** Intent.CATEGORY_SECONDARY_HOME; the constant is hidden in the public SDK. */
     private const val CATEGORY_SECONDARY_HOME = "android.intent.category.SECONDARY_HOME"
-
-    /** YAMF's empty home, used instead of com.android.launcher3 on every virtual display. */
-    private const val HOME_PACKAGE = "com.mja.reyamf"
-    private const val HOME_ACTIVITY = "com.mja.reyamf.manager.window.DisplayHomeActivity"
 
     /**
      * ActivityManager.START_ABORTED (positive 102 in AOSP, fallback 102).
@@ -212,16 +205,6 @@ object ActivityStarterHook {
             return
         }
 
-        // Every new VirtualDisplay asks for a home activity. Replace the system's choice
-        // (com.android.launcher3 here) with YAMF's own empty home before anything else runs.
-        // This is checked before hasActiveSessions(): the display-added callback can reach us
-        // before createWindow() has registered the session, and the display name is enough
-        // proof that the display is ours.
-        if (intent.hasCategory(CATEGORY_SECONDARY_HOME)) {
-            handleSecondaryHome(param, intent, userId, existingLaunchDisplayId, sourceTag)
-            return
-        }
-
         if (!activeSessions) return
 
         val (resolvedInfo, targetPackage, pkgSource) = resolveTarget(intent, userId, requestActivityInfo)
@@ -249,9 +232,9 @@ object ActivityStarterHook {
         }
 
         // The system starts a home task on every virtual display: CATEGORY_HOME on the default
-        // display, CATEGORY_SECONDARY_HOME when a new display appears. The phone's own home is
-        // never touched; the secondary home is handled above.
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+        // display, CATEGORY_SECONDARY_HOME when a new display appears. Redirecting either puts
+        // the launcher on top of an existing window instead of the display that asked for it.
+        if (intent.hasCategory(Intent.CATEGORY_HOME) || intent.hasCategory(CATEGORY_SECONDARY_HOME)) {
             log(TAG, "Skip: home launch for $targetPackage (${intent.categories})")
             return
         }
@@ -341,76 +324,6 @@ object ActivityStarterHook {
             }
         } catch (t: Throwable) {
             log(TAG, "Relaunch FAILED for $targetPackage on display $targetDisplayId: ${t.message}", t)
-        } finally {
-            Binder.restoreCallingIdentity(token)
-            relaunching.set(false)
-        }
-    }
-
-    /**
-     * The system starts a home activity on every new VirtualDisplay. On this phone the resolver
-     * picks com.android.launcher3, so a full launcher process runs behind every floating window.
-     * Replace that launch with YAMF's own empty home — but only after the replacement actually
-     * started: a failed relaunch must leave the system home in place.
-     */
-    private fun handleSecondaryHome(
-        param: XpParam,
-        intent: Intent,
-        userId: Int,
-        launchDisplayId: Int?,
-        sourceTag: String
-    ) {
-        if (launchDisplayId == null || launchDisplayId == Display.DEFAULT_DISPLAY) {
-            log(TAG, "[$sourceTag] secondary home without a display id, keeping the system home")
-            return
-        }
-        if (!YAMFManager.hasSession(launchDisplayId)) {
-            // The display is created before the session is registered, and the system's
-            // display-added callback can race that line. The name is the fallback proof that
-            // the display is ours; another app's secondary display must keep its own home.
-            val ours = runCatching {
-                Instances.displayManager.getDisplay(launchDisplayId)
-                    ?.name
-                    ?.startsWith("yamf") == true
-            }.getOrDefault(false)
-            if (!ours) {
-                log(TAG, "[$sourceTag] secondary home for display=$launchDisplayId is not a YAMF window")
-                return
-            }
-        }
-        if (intent.component?.packageName == HOME_PACKAGE) return
-
-        val relaunchIntent = Intent(intent).apply {
-            component = ComponentName(HOME_PACKAGE, HOME_ACTIVITY)
-            `package` = HOME_PACKAGE
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val options = ActivityOptions.makeBasic().apply {
-            this.launchDisplayId = launchDisplayId
-            runCatching {
-                invokeMethod("setCallerDisplayId", args(launchDisplayId), argTypes(Integer.TYPE))
-            }
-        }
-        val userHandle = runCatching {
-            UserHandle::class.java.newInstance(args(userId), argTypes(Integer.TYPE))
-        }.getOrNull()
-
-        relaunching.set(true)
-        val token = Binder.clearCallingIdentity()
-        try {
-            Instances.systemContext.invokeMethod(
-                "startActivityAsUser",
-                args(relaunchIntent, options.toBundle(), userHandle),
-                argTypes(Intent::class.java, Bundle::class.java, UserHandle::class.java)
-            )
-            param.result = startAbortedCode
-            log(
-                TAG,
-                "[$sourceTag] display=$launchDisplayId home -> $HOME_ACTIVITY " +
-                    "(system home ${intent.component} aborted)"
-            )
-        } catch (t: Throwable) {
-            log(TAG, "[$sourceTag] home relaunch failed, keeping the system home", t)
         } finally {
             Binder.restoreCallingIdentity(token)
             relaunching.set(false)

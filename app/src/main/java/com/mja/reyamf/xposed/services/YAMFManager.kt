@@ -139,8 +139,6 @@ object YAMFManager : IYAMFManager.Stub() {
     const val SOURCE_RECENT = 1
     const val SOURCE_TASKBAR = 2
     const val SOURCE_POPUP = 3
-    /** YAMF's own home on every virtual display; replaces com.android.launcher3 there. */
-    private const val DISPLAY_HOME_ACTIVITY = "com.mja.reyamf.manager.window.DisplayHomeActivity"
 
     private val windowList = mutableListOf<Int>()
     private val sessions = ConcurrentHashMap<Int, VirtualDisplaySession>()
@@ -370,12 +368,7 @@ object YAMFManager : IYAMFManager.Stub() {
             runCatching {
                 Instances.activityTaskManager.getAllRootTaskInfosOnDisplay(displayId)
                     .count { task ->
-                        task.taskId != excludeTaskId &&
-                            !isSystemTask(taskActivityType(task.taskId)) &&
-                            // The display home must never keep a window alive, even if a ROM
-                            // types it STANDARD instead of HOME.
-                            task.topActivity?.className != DISPLAY_HOME_ACTIVITY &&
-                            task.baseActivity?.className != DISPLAY_HOME_ACTIVITY
+                        task.taskId != excludeTaskId && !isSystemTask(taskActivityType(task.taskId))
                     }
             }.onFailure {
                 log(TAG, "countTasksOnDisplay: query failed for display=$displayId", it)
@@ -411,9 +404,6 @@ object YAMFManager : IYAMFManager.Stub() {
     }
 
     fun hasActiveSessions(): Boolean = sessions.isNotEmpty()
-
-    /** True when [displayId] is one of our virtual displays. */
-    fun hasSession(displayId: Int): Boolean = sessions.containsKey(displayId)
 
     /**
      * Virtual display a task belongs to, or null. The task map is fed by task updates; a task
@@ -622,12 +612,6 @@ object YAMFManager : IYAMFManager.Stub() {
             log(TAG, "notifyTaskUpdated display=$displayId ignored (parked)")
             return
         }
-        // Our display home reaching the front (the app was parked or minimized) must not
-        // retitle the window with YAMF's own home activity.
-        if (taskInfo.topActivity?.className == DISPLAY_HOME_ACTIVITY) {
-            log(TAG, "notifyTaskUpdated display=$displayId ignored (display home)")
-            return
-        }
         RunMainThreadQueue.add {
             runCatching {
                 var backgroundColor = 0
@@ -732,6 +716,10 @@ object YAMFManager : IYAMFManager.Stub() {
                 val height = (heightDp * density).toInt()
                 val screenInches = calculateScreenInches(width, height)
                 val newDpi = calculateDpi(width, height, screenInches) - reduceDpi
+                if (width <= 0 || height <= 0 || newDpi <= 0) {
+                    log(TAG, "createWindow: refusing ${width}x$height@$newDpi")
+                    return@runMain
+                }
 
                 val virtualDisplay = Instances.displayManager.createVirtualDisplay(
                     "yamf${System.currentTimeMillis()}",
@@ -1090,21 +1078,28 @@ object YAMFManager : IYAMFManager.Stub() {
 
     override fun resizeVirtualDisplay(displayId: Int, width: Int, height: Int, dpi: Int) {
         runMain {
-            sessions[displayId]?.let { session ->
-                if (session.width == width && session.height == height && session.dpi == dpi) {
-                    log(TAG, "resizeVirtualDisplay display=$displayId unchanged ${width}x$height@$dpi")
-                    return@let
-                }
-                log(
-                    TAG,
-                    "resizeVirtualDisplay display=$displayId " +
-                        "${session.width}x${session.height}@${session.dpi} -> ${width}x$height@$dpi"
-                )
-                session.width = width
-                session.height = height
-                session.dpi = dpi
-                session.virtualDisplay.resize(width, height, dpi)
+            val session = sessions[displayId] ?: return@runMain
+            // DisplayManagerService throws IllegalArgumentException for a non-positive size, and
+            // the throw happens on the system_server main thread: one bad frame from the window
+            // process soft-rebooted the phone. Never pass it on.
+            if (width <= 0 || height <= 0 || dpi <= 0) {
+                log(TAG, "resizeVirtualDisplay display=$displayId rejected ${width}x$height@$dpi")
+                return@runMain
             }
+            if (session.width == width && session.height == height && session.dpi == dpi) {
+                log(TAG, "resizeVirtualDisplay display=$displayId unchanged ${width}x$height@$dpi")
+                return@runMain
+            }
+            log(
+                TAG,
+                "resizeVirtualDisplay display=$displayId " +
+                    "${session.width}x${session.height}@${session.dpi} -> ${width}x$height@$dpi"
+            )
+            session.width = width
+            session.height = height
+            session.dpi = dpi
+            runCatching { session.virtualDisplay.resize(width, height, dpi) }
+                .onFailure { log(TAG, "resizeVirtualDisplay display=$displayId failed", it) }
         }
     }
 
