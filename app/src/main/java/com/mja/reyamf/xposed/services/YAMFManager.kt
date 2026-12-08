@@ -370,7 +370,12 @@ object YAMFManager : IYAMFManager.Stub() {
             runCatching {
                 Instances.activityTaskManager.getAllRootTaskInfosOnDisplay(displayId)
                     .count { task ->
-                        task.taskId != excludeTaskId && !isSystemTask(taskActivityType(task.taskId))
+                        task.taskId != excludeTaskId &&
+                            !isSystemTask(taskActivityType(task.taskId)) &&
+                            // The display home must never keep a window alive, even if a ROM
+                            // types it STANDARD instead of HOME.
+                            task.topActivity?.className != DISPLAY_HOME_ACTIVITY &&
+                            task.baseActivity?.className != DISPLAY_HOME_ACTIVITY
                     }
             }.onFailure {
                 log(TAG, "countTasksOnDisplay: query failed for display=$displayId", it)
