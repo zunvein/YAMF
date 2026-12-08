@@ -80,6 +80,7 @@
     <string name="minimize">Minimize</string>
     <string name="minimize_background">Minimize to background</string>
     <string name="small_window">Small</string>
+    <string name="rotate">Rotate</string>
     <string name="small_window_width">Small window width</string>
     <string name="small_window_height">Small window height</string>
     <string name="fullscreen">Fullscreen</string>

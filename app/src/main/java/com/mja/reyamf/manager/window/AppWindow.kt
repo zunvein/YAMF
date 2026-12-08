@@ -50,6 +50,7 @@ import androidx.dynamicanimation.animation.flingAnimationOf
 import com.mja.reyamf.R
 import com.mja.reyamf.common.gson
 import com.mja.reyamf.common.model.Config
+import com.mja.reyamf.common.model.WindowOrientation
 import com.mja.reyamf.manager.services.YAMFManagerProxy
 import com.mja.reyamf.manager.sidebar.SidebarService
 import com.mja.reyamf.manager.ui.theme.ReyamfTheme
@@ -171,6 +172,12 @@ class AppWindow(
     private var previewHeightDp by mutableStateOf(config.defaultWindowHeight.dp)
     private var isResizingLayout = false
     private var orientation by mutableIntStateOf(0)
+    /**
+     * 0 = follow the phone, 1 = landscape, 2 = portrait. Set from the app's declared
+     * screenOrientation when the window is created and by the Rotate menu item; a locked shape
+     * survives a phone rotation.
+     */
+    private var orientationLock by mutableIntStateOf(WindowOrientation.AUTO)
     /** Size this window last had in each orientation; rotating restores the matching one. */
     private var portraitWidthDp = 0f
     private var portraitHeightDp = 0f
@@ -290,18 +297,13 @@ class AppWindow(
         val displayManager = context.getSystemService(DISPLAY_SERVICE) as DisplayManager
         val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY)
         val rotation = display?.rotation ?: Surface.ROTATION_0
+        val phoneLandscape = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
+        orientationLock = configBundle.getInt("orientationLock", WindowOrientation.AUTO)
+        orientation = WindowOrientation.shapeFor(orientationLock, phoneLandscape)
         refreshScreenSize()
-        params.y = when (rotation) {
-            Surface.ROTATION_0, Surface.ROTATION_180 -> {
-                orientation = 0
-                config.portraitY
-            }
-            Surface.ROTATION_90, Surface.ROTATION_270 -> {
-                orientation = 1
-                config.landscapeY
-            }
-            else -> 0
-        }
+        // The vertical offset is a preference per phone orientation, not per window shape: a
+        // landscape window on a portrait phone still sits where portrait windows sit.
+        params.y = if (phoneLandscape) config.landscapeY else config.portraitY
 
         params.apply {
             // Overlay windows must not be re-fitted when the system bars change: pulling the
@@ -317,11 +319,21 @@ class AppWindow(
             y = 0
         }
 
-        val wantedW = if (orientation == 1) config.defaultWindowWidthLandscape else config.defaultWindowWidth
-        val wantedH = if (orientation == 1) config.defaultWindowHeightLandscape else config.defaultWindowHeight
-        // A landscape default (or a size remembered from the other orientation) can be taller
-        // than the screen it opens on; never create a window that does not fit.
-        val (defaultW, defaultH) = clampSizeToScreen(wantedW.toFloat(), wantedH.toFloat())
+        // The manager already picked and fitted this size when it created the VirtualDisplay.
+        // Recomputing it here would let the two disagree for one layout pass, and an app that
+        // caches its DisplayMetrics at boot (React Native) would stay at the wrong scale.
+        val bundleW = configBundle.getInt("width", 0)
+        val bundleH = configBundle.getInt("height", 0)
+        val density = context.resources.displayMetrics.density
+        val (defaultW, defaultH) = if (bundleW > 0 && bundleH > 0) {
+            clampSizeToScreen(bundleW / density, bundleH / density)
+        } else {
+            val wantedW = if (orientation == 1) config.defaultWindowWidthLandscape else config.defaultWindowWidth
+            val wantedH = if (orientation == 1) config.defaultWindowHeightLandscape else config.defaultWindowHeight
+            // A landscape default (or a size remembered from the other orientation) can be
+            // taller than the screen it opens on; never create a window that does not fit.
+            clampSizeToScreen(wantedW.toFloat(), wantedH.toFloat())
+        }
         windowWidthDp = defaultW.dp
         windowHeightDp = defaultH.dp
         previewWidthDp = defaultW.dp
@@ -387,6 +399,9 @@ class AppWindow(
                         },
                         onToggleSmall = {
                             toggleSmall()
+                        },
+                        onRotate = {
+                            rotateShape()
                         },
                         onFullscreen = {
                             YAMFManagerProxy.moveToFullscreen(displayId)
@@ -1103,6 +1118,31 @@ class AppWindow(
     fun rotate(rotation: Int) {
         if (isDestroyed) return
         val newOrientation = if (rotation == 1 || rotation == 3) 1 else 0
+        if (orientationLock != WindowOrientation.AUTO) {
+            // The shape is pinned (a landscape-only app, or the user pressed Rotate). A phone
+            // rotation only changes the screen the window is clamped against; swapping to the
+            // other orientation's remembered size would undo the pin.
+            val oldW = screenW
+            val oldH = screenH
+            refreshScreenSize()
+            val screenChanged = oldW != screenW || oldH != screenH
+            if (!screenChanged && rotation == loggedRotation) return
+            loggedRotation = rotation
+            if (isCollapsed) {
+                placeCollapsedIcon()
+                return
+            }
+            // Re-place only when the screen really changed: a reveal also calls rotate(), and
+            // re-running the landscape placement there would undo a manual drag.
+            if (screenChanged && orientation == 1) applyLandscapePlacement()
+            clampToScreen()
+            runCatching { windowManager.updateViewLayout(composeView, params) }
+            wlog(
+                "rotate[$displayId]: locked=$orientationLock keep=$orientation " +
+                    "screen=${screenW}x$screenH"
+            )
+            return
+        }
         // The default display reports a change for every configuration change, including the IME
         // opening for the sidebar search. Bail out before touching Small, otherwise the window
         // jumps back to full size every time the keyboard appears.
@@ -1132,6 +1172,82 @@ class AppWindow(
             return
         }
         applyOrientationSize(place = true)
+    }
+
+    /**
+     * Menu "Rotate": swaps the window's shape and pins it. The new size is the current one with
+     * the axes swapped and fitted back on screen, not the other orientation's remembered size:
+     * the user is rotating this window, not restoring a phone rotation.
+     */
+    fun rotateShape() {
+        if (isDestroyed) return
+        lastStateChangeAt = SystemClock.uptimeMillis()
+        if (smallMode) exitSmall()
+        val currentW = previewWidthDp.value
+        val currentH = previewHeightDp.value
+        // Remember what the shape we are leaving had, so a second Rotate or a phone rotation
+        // after switching back to auto restores a sane size instead of the pre-rotate one.
+        if (orientation == 1) {
+            landscapeWidthDp = currentW
+            landscapeHeightDp = currentH
+        } else {
+            portraitWidthDp = currentW
+            portraitHeightDp = currentH
+        }
+        val (fittedW, fittedH) = fitSizeToScreen(currentH, currentW)
+        orientation = if (orientation == 1) 0 else 1
+        orientationLock = if (orientation == 1) {
+            WindowOrientation.LANDSCAPE
+        } else {
+            WindowOrientation.PORTRAIT
+        }
+        if (orientation == 1) {
+            landscapeWidthDp = fittedW
+            landscapeHeightDp = fittedH
+        } else {
+            portraitWidthDp = fittedW
+            portraitHeightDp = fittedH
+        }
+        rotationSettling = true
+        previewWidthDp = fittedW.dp
+        previewHeightDp = fittedH.dp
+        windowWidthDp = fittedW.dp
+        windowHeightDp = fittedH.dp
+        updateWindowLayoutSize()
+        if (orientation == 1) {
+            applyLandscapePlacement()
+        } else {
+            params.x = 0
+        }
+        clampToScreen()
+        runCatching { windowManager.updateViewLayout(composeView, params) }
+        applyVirtualDisplaySize()
+        wlog(
+            "rotateShape[$displayId]: ->$orientation lock=$orientationLock " +
+                "size=${fittedW.toInt()}x${fittedH.toInt()}"
+        )
+        // Same settle guard as a phone rotation: the surface catches up within a frame or two.
+        sizeAnimationJob?.cancel()
+        isAnimatingSize = true
+        sizeAnimationJob = CoroutineScope(Dispatchers.Main).launch {
+            delay(300)
+            isAnimatingSize = false
+            if (!isDestroyed) {
+                rotationSettling = false
+                clampToScreen()
+                runCatching { windowManager.updateViewLayout(composeView, params) }
+                applyVirtualDisplaySize()
+            }
+        }
+    }
+
+    /** Fits a dp size on the current screen, keeping the aspect ratio. */
+    private fun fitSizeToScreen(widthDp: Float, heightDp: Float): Pair<Float, Float> {
+        val density = context.resources.displayMetrics.density
+        val size = screenSize()
+        val maxWidth = (size.x / density - 8f).coerceAtLeast(120f)
+        val maxHeight = (size.y / density - TITLE_BAR_HEIGHT_DP - 12f).coerceAtLeast(160f)
+        return WindowOrientation.fitInto(widthDp, heightDp, maxWidth, maxHeight)
     }
 
     /**

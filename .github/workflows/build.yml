@@ -52,6 +52,9 @@ jobs:
             echo "::warning::KEYSTORE_B64 is not set - the release APK will use the debug key"
           fi
 
+      - name: Unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest
+
       - name: Build release APK
         env:
           KEYSTORE_FILE: ${{ runner.temp }}/yamf.p12

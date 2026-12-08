@@ -6,7 +6,7 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
 ## Run / verify
 
 - Build: `./gradlew assembleRelease` (CI: `.github/workflows/build.yml`, JDK 17, SDK 37)
-- No unit-test suite worth running yet; verify on device.
+- Unit tests: `./gradlew testDebugUnitTest` (CI runs it before the APK). Pure JVM only.
 - Device check: install, enable module in LSPosed (scope: System Framework),
   reboot, open a window, scroll inside it, tap back, open sidebar, rotate.
 
@@ -26,6 +26,11 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
 - Window orientation follows the **default display** (`WindowService`'s
   DisplayManager listener), not the VirtualDisplay. Each `AppWindow` keeps its own
   size per orientation; rotating swaps to it and resizes the VirtualDisplay once.
+- A window's shape is pinned by `orientationLock` (0 auto, 1 landscape, 2 portrait), passed
+  in the `onWindowCreated` bundle. `YAMFManager.windowLockFor` derives it from the launched
+  activity's `screenOrientation`; the Rotate menu item sets it by hand. A locked window
+  ignores the phone rotation for its size and only re-clamps. A fixed-landscape app must get
+  a landscape-shaped VirtualDisplay at creation, never a portrait one.
 - A task that leaves a VirtualDisplay for display 0 must end up fullscreen
   (`moveTaskToMainDisplay`). `moveRootTaskToDisplay` alone keeps the freeform mode
   and strands the app as a floating-sized window with no chrome; the launcher then
@@ -47,6 +52,20 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   (`WindowService.raisePinnedWindows()`) and the sidebar's restore still re-add.
 
 ## Gotchas
+
+- `ATMS.startActivityFromRecents` (the system recents) moves the task to the caller's display:
+  a windowed app opened from recents went fullscreen and left the window showing its display's
+  home. `ActivityStarterHook` aborts that call for a task in `taskDisplayMap` and restores the
+  window instead. Do not remove the hook without reproducing the fullscreen bug first.
+- Every VirtualDisplay gets a home task. On this phone the resolver picks
+  `com.android.launcher3` (the OEM launcher does not register for secondary displays), so a
+  launcher process ran behind every window. The `CATEGORY_SECONDARY_HOME` launch is replaced
+  with `DisplayHomeActivity`; the replacement is started before the original is aborted, so a
+  failed relaunch falls back to the system home.
+- The manager and the window process must agree on the first size: the manager fits the
+  default to the screen (`WindowOrientation.fitInto`) and passes width/height in the bundle;
+  `AppWindow` uses the bundle instead of recomputing. Clamping the two axes independently
+  turns a 16:9 landscape window on a portrait screen into a square.
 
 - **Re-adding an overlay to raise it can leave an invisible window that eats every tap.**
   `dumpsys window windows` then shows the right `mAttrs` next to `mRelayoutCalled=false`,

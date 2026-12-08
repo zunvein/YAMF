@@ -87,6 +87,7 @@ fun AppWindowScreen(
     onMinimize: () -> Unit,
     onMinimizeBackground: () -> Unit,
     onToggleSmall: () -> Unit,
+    onRotate: () -> Unit,
     onFullscreen: () -> Unit,
     onCollapse: () -> Unit,
     onClose: () -> Unit,
@@ -225,6 +226,7 @@ fun AppWindowScreen(
                                         onMinimizeBackground = onMinimizeBackground,
                                         onToggleSmall = onToggleSmall,
                                         isSmall = isSmall,
+                                        onRotate = onRotate,
                                         onTogglePin = onTogglePin,
                                         isPinned = isPinned,
                                         onShowKeyboard = onShowKeyboard,
@@ -315,6 +317,7 @@ private fun TitleBar(
     onMinimizeBackground: () -> Unit,
     onToggleSmall: () -> Unit,
     isSmall: Boolean,
+    onRotate: () -> Unit,
     onTogglePin: () -> Unit,
     isPinned: Boolean,
     onShowKeyboard: () -> Unit,
@@ -468,6 +471,19 @@ private fun TitleBar(
                     onClick = {
                         menuOpen = false
                         onToggleSmall()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.rotate)) },
+                    leadingIcon = {
+                        Icon(
+                            painterResource(R.drawable.baseline_restart_alt_24),
+                            contentDescription = null
+                        )
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onRotate()
                     }
                 )
                 DropdownMenuItem(

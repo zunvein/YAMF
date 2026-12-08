@@ -62,6 +62,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Home of every YAMF VirtualDisplay; replaces com.android.launcher3 there. -->
+        <activity
+            android:name=".manager.window.DisplayHomeActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
         <service
             android:name=".manager.services.CurrentToFloatingService"
             android:exported="false"

@@ -14,6 +14,7 @@ import android.content.pm.PackageManagerHidden
 import android.content.pm.UserInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Point
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -51,6 +52,7 @@ import com.mja.reyamf.common.gson
 import com.mja.reyamf.common.model.AppInfo
 import com.mja.reyamf.common.model.Config
 import com.mja.reyamf.common.model.StartCmd
+import com.mja.reyamf.common.model.WindowOrientation
 import com.mja.reyamf.common.runMain
 import com.mja.reyamf.xposed.IAppIconCallback
 import com.mja.reyamf.xposed.IAppListCallback
@@ -137,6 +139,8 @@ object YAMFManager : IYAMFManager.Stub() {
     const val SOURCE_RECENT = 1
     const val SOURCE_TASKBAR = 2
     const val SOURCE_POPUP = 3
+    /** YAMF's own home on every virtual display; replaces com.android.launcher3 there. */
+    private const val DISPLAY_HOME_ACTIVITY = "com.mja.reyamf.manager.window.DisplayHomeActivity"
 
     private val windowList = mutableListOf<Int>()
     private val sessions = ConcurrentHashMap<Int, VirtualDisplaySession>()
@@ -403,6 +407,52 @@ object YAMFManager : IYAMFManager.Stub() {
 
     fun hasActiveSessions(): Boolean = sessions.isNotEmpty()
 
+    /** True when [displayId] is one of our virtual displays. */
+    fun hasSession(displayId: Int): Boolean = sessions.containsKey(displayId)
+
+    /**
+     * Virtual display a task belongs to, or null. The task map is fed by task updates; a task
+     * that never reported one (opened before the window client connected) is looked up by
+     * scanning the sessions.
+     */
+    fun displayIdForTask(taskId: Int): Int? {
+        taskDisplayMap[taskId]?.let { if (sessions.containsKey(it)) return it }
+        val token = Binder.clearCallingIdentity()
+        try {
+            for (displayId in sessions.keys) {
+                val found = runCatching {
+                    Instances.activityTaskManager.getAllRootTaskInfosOnDisplay(displayId)
+                        .any { it.taskId == taskId }
+                }.getOrDefault(false)
+                if (found) {
+                    taskDisplayMap[taskId] = displayId
+                    return displayId
+                }
+            }
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
+        return null
+    }
+
+    /**
+     * Brings the window that owns [displayId] back, as if its dock entry was tapped. Used when
+     * the user picks the app's card in the system recents: that call would otherwise move the
+     * task to display 0 and leave the window showing the display's home.
+     */
+    fun restoreWindow(displayId: Int) {
+        runMain {
+            val session = sessions[displayId] ?: return@runMain
+            forEachWindowClient { client ->
+                runCatching { client.onRestoreRequested(displayId) }
+            }
+            // A parked task is neither hidden nor collapsed, so the client alone would leave
+            // it at the back of its display.
+            if (session.backgroundedTaskId >= 0) restoreTask(displayId)
+            moveToTop(displayId)
+        }
+    }
+
     fun debugActiveDisplays(): String {
         return "sessions=${sessions.keys}, displayPackages=$displayPackages"
     }
@@ -567,6 +617,12 @@ object YAMFManager : IYAMFManager.Stub() {
             log(TAG, "notifyTaskUpdated display=$displayId ignored (parked)")
             return
         }
+        // Our display home reaching the front (the app was parked or minimized) must not
+        // retitle the window with YAMF's own home activity.
+        if (taskInfo.topActivity?.className == DISPLAY_HOME_ACTIVITY) {
+            log(TAG, "notifyTaskUpdated display=$displayId ignored (display home)")
+            return
+        }
         RunMainThreadQueue.add {
             runCatching {
                 var backgroundColor = 0
@@ -655,9 +711,17 @@ object YAMFManager : IYAMFManager.Stub() {
                 val rotation = runCatching {
                     Instances.displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
                 }.getOrNull() ?: Surface.ROTATION_0
-                val landscape = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
-                val widthDp = if (landscape) config.defaultWindowWidthLandscape else config.defaultWindowWidth
-                val heightDp = if (landscape) config.defaultWindowHeightLandscape else config.defaultWindowHeight
+                val phoneLandscape = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
+                // A game that only runs landscape must not get a portrait-shaped display: the
+                // app would draw its landscape layout rotated inside the portrait surface. Pin
+                // the window's shape to the app's declared orientation and fit it on screen.
+                val orientationLock = windowLockFor(startCmd)
+                val landscape = WindowOrientation.shapeFor(orientationLock, phoneLandscape) == 1
+                val wantedWidthDp = if (landscape) config.defaultWindowWidthLandscape else config.defaultWindowWidth
+                val wantedHeightDp = if (landscape) config.defaultWindowHeightLandscape else config.defaultWindowHeight
+                val (widthDp, heightDp) = fitToScreen(
+                    wantedWidthDp.toFloat(), wantedHeightDp.toFloat(), density
+                )
                 val reduceDpi = if (landscape) config.reduceDpiLandscape else config.reduceDPI
                 val width = (widthDp * density).toInt()
                 val height = (heightDp * density).toInt()
@@ -711,12 +775,60 @@ object YAMFManager : IYAMFManager.Stub() {
                     putInt("width", width)
                     putInt("height", height)
                     putInt("dpi", newDpi)
+                    putInt("orientationLock", orientationLock)
                 }
                 dispatchWindowCreated(displayId, bundle)
             }.onFailure {
                 log(TAG, "createWindow failed", it)
             }
         }
+    }
+
+    /**
+     * Orientation lock implied by the app [startCmd] launches. Unknown apps (an empty window,
+     * a task we cannot resolve) keep following the phone.
+     */
+    private fun windowLockFor(startCmd: StartCmd?): Int {
+        val info = activityInfoFor(startCmd) ?: return WindowOrientation.AUTO
+        return WindowOrientation.lockForScreenOrientation(info.screenOrientation)
+    }
+
+    private fun activityInfoFor(startCmd: StartCmd?): ActivityInfo? {
+        if (startCmd == null) return null
+        val userId = startCmd.userId ?: 0
+        val token = Binder.clearCallingIdentity()
+        try {
+            val component = startCmd.componentName ?: startCmd.taskId?.let { taskId ->
+                runCatching {
+                    Instances.activityTaskManager.getAllRootTaskInfosOnDisplay(Display.DEFAULT_DISPLAY)
+                        .firstOrNull { it.taskId == taskId }
+                        ?.topActivity
+                }.getOrNull()
+            } ?: return null
+            return runCatching {
+                (Instances.iPackageManager as IPackageManagerHidden)
+                    .getActivityInfoCompat(component, 0, userId)
+            }.getOrNull()
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
+    }
+
+    /**
+     * Largest size that fits the phone screen, keeping the aspect ratio. The window process
+     * clamps the same way; both must agree or the app boots at the wrong size.
+     */
+    private fun fitToScreen(widthDp: Float, heightDp: Float, density: Float): Pair<Float, Float> {
+        val size = Point()
+        runCatching {
+            Instances.displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.getSize(size)
+        }
+        val widthPx = if (size.x > 0) size.x else systemContext.resources.displayMetrics.widthPixels
+        val heightPx = if (size.y > 0) size.y else systemContext.resources.displayMetrics.heightPixels
+        val maxWidth = (widthPx / density - 8f).coerceAtLeast(120f)
+        // Title bar (34dp) + border/padding (12dp), the same reserve AppWindow uses.
+        val maxHeight = (heightPx / density - 34f - 12f).coerceAtLeast(160f)
+        return WindowOrientation.fitInto(widthDp, heightDp, maxWidth, maxHeight)
     }
 
     init {
