@@ -180,11 +180,15 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   release, remembers that side plus a vertical offset, and `rotate()` re-places it on the same
   side instead of running the window placement logic. Its clamp uses `Display.getSize()`, the
   app area, so it cannot sit under the cutout or the navigation bar.
-- A View/Compose alpha does not reach the `SurfaceView`'s own layer: fading the ComposeView
-  during collapse left the app content fully visible until the composable was disposed, then
-  it vanished in one frame. Collapse and minimize fade `params.alpha` (window alpha is
-  inherited by the surface's child layer) and only shrink the window params after the fade
-  out, with the content swap instant (`Crossfade` spec 0 when collapsing).
+- A View/Compose alpha does not reach the `SurfaceView`'s own layer, so nothing about collapse
+  may depend on a Compose fade of the app content. Collapse animates the **window rect**:
+  `AppWindow.collapse` drives `previewWidthDp/HeightDp` + `params.width/x/y` from one
+  ValueAnimator (240ms), so the card and its surface shrink and fly to the icon's spot; the
+  card→icon crossfade is the last 120ms, at the icon's size. `isResizingLayout` +
+  `isAnimatingSize` must stay on for the whole morph or every frame resizes the virtual
+  display. Minimize/restore still fade `params.alpha` (inherited by the surface layer).
+  Do not "fix" collapse with an alpha fade: the owner rejected that, the window has to visibly
+  move to the icon, not dissolve where it stands.
 - A rotation is one hard cut, never a tween. `AppWindow.rotate()` sets `rotationSettling`, which
   makes the Compose size animation snap and ignores surface-driven VirtualDisplay resizes until
   the settle job (300ms) lifts it; the clamp then runs against the *target* size, not the view

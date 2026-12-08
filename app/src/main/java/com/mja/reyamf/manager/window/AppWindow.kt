@@ -109,9 +109,12 @@ class AppWindow(
 
         /** Close animation length; the window is removed when it ends. */
         private const val CLOSE_ANIM_MS = 200L
-        /** Collapse fades the whole window out, swaps to the icon, then fades the icon in. */
-        private const val COLLAPSE_FADE_OUT_MS = 200L
-        private const val COLLAPSE_FADE_IN_MS = 160L
+        /** Collapse morphs the card into the icon: the window rect itself is animated. */
+        private const val COLLAPSE_MORPH_MS = 240L
+        /** Content width of the collapsed icon (the 42dp box inside the 46dp window). */
+        private const val COLLAPSED_ICON_CONTENT_DP = 42f
+        /** Card -> icon crossfade after the morph, and how long the card keeps its size. */
+        private const val COLLAPSE_SETTLE_MS = 160L
         /** Minimize and restore fade the window where it is; the app surface follows. */
         private const val MINIMIZE_FADE_MS = 160L
         /** Collapse / expand / close tween is 200ms; leave it alone for longer than that. */
@@ -172,8 +175,12 @@ class AppWindow(
     private var iconOnRight = false
     private var iconY = 0
     private var isClosing by mutableStateOf(false)
-    /** True from the first frame of the collapse fade until the icon is in place. */
-    private var isCollapsing = false
+    /** True while the collapse morph runs and while its card→icon crossfade settles. */
+    private var isCollapsing by mutableStateOf(false)
+    /** Animates the window rect from the card to the icon; the content follows the same size. */
+    private var collapseAnimation: ValueAnimator? = null
+    /** Bumped on every cancel so an interrupted morph never lands. */
+    private var collapseToken = 0
     /** Animates params.alpha, the only alpha that also reaches the app's surface layer. */
     private var alphaAnimation: ValueAnimator? = null
     /** Bumped on every cancel so an interrupted fade's continuation never runs. */
@@ -395,6 +402,7 @@ class AppWindow(
                         isMini = isMini,
                         isSmall = smallMode,
                         isRotating = rotationSettling,
+                        isCollapsing = isCollapsing,
                         taskIcon = taskIcon,
                         taskLabel = taskLabel,
                         windowWidthDp = previewWidthDp,
@@ -528,8 +536,9 @@ class AppWindow(
     fun performClose() {
         if (isClosing || isDestroyed) return
         lastStateChangeAt = SystemClock.uptimeMillis()
-        // A running collapse/minimize fade must not shrink or hide the window after this.
+        // A running collapse/minimize animation must not resize or hide the window after this.
         cancelWindowFade()
+        cancelCollapseAnimation()
         sizeAnimationJob?.cancel()
         sizeAnimationJob = null
         if (config.animationSpeed <= 0f) {
@@ -598,6 +607,12 @@ class AppWindow(
         alphaAnimation = null
     }
 
+    private fun cancelCollapseAnimation() {
+        collapseToken++
+        collapseAnimation?.cancel()
+        collapseAnimation = null
+    }
+
     private fun applyWindowAlpha(alpha: Float) {
         if (isDestroyed || !::composeView.isInitialized) return
         params.alpha = alpha.coerceIn(0f, 1f)
@@ -616,6 +631,7 @@ class AppWindow(
             sizeAnimationJob?.cancel()
             sizeAnimationJob = null
             cancelWindowFade()
+            cancelCollapseAnimation()
             xAnimation?.cancel()
             yAnimation?.cancel()
             velocityTracker?.recycle()
@@ -972,11 +988,11 @@ class AppWindow(
     }
 
     /**
-     * Collapse to the floating icon. The window fades out at its real size first (window alpha
-     * fades the app surface too), then the layout shrinks to the icon and moves it to the edge
-     * while it is invisible, then the icon fades in. Shrinking the params in the same frame as
-     * the crossfade squeezed the outgoing content into the 46dp icon window, so the crossfade
-     * had nothing to show and the window content looked like it just disappeared.
+     * Collapse to the floating icon. The card is not hidden and swapped: the window itself
+     * shrinks and flies to the icon's spot over 240ms, the content shrinking with it because the
+     * Compose card and its SurfaceView are the same size. Only when it has arrived does the
+     * content crossfade to the icon. An alpha fade made the window dissolve where it stood,
+     * which reads as "the window disappeared", not as a transition to the icon.
      */
     private fun collapse(
         restoreX: Int = params.x,
@@ -989,20 +1005,71 @@ class AppWindow(
         collapsedWindowX = restoreX
         collapsedWindowY = restoreY
         collapsedOrientation = orientation
+        val startX = params.x
+        val startY = params.y
+        val startW = previewWidthDp.value
+        val startH = previewHeightDp.value
+        val (endX, endY) = collapsedIconSpot()
         wlog(
-            "collapse[$displayId]: $source x=${params.x} y=${params.y} " +
-                "restore=$restoreX,$restoreY hidden=$isHidden"
+            "collapse[$displayId]: $source x=$startX y=$startY -> $endX,$endY " +
+                "size=${startW.toInt()}x${startH.toInt()}"
         )
         isCollapsing = true
-        fadeWindow(0f, COLLAPSE_FADE_OUT_MS) {
-            isCollapsing = false
-            if (isDestroyed) return@fadeWindow
-            isCollapsed = true
-            YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_COLLAPSED)
-            updateWindowLayoutSize()
-            placeCollapsedIcon()
-            fadeWindow(1f, COLLAPSE_FADE_IN_MS)
+        // A size animation owns the window: the surface callbacks must not resize the virtual
+        // display on every frame, and the layout listener must not clamp mid-flight.
+        isResizingLayout = true
+        isAnimatingSize = true
+        cancelCollapseAnimation()
+        val token = collapseToken
+        if (config.animationSpeed <= 0f) {
+            finishCollapse(endX, endY)
+            return
         }
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = COLLAPSE_MORPH_MS
+            // Emphasized decelerate: leaves immediately, lands softly on the icon.
+            interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+            addUpdateListener {
+                if (isDestroyed || !::composeView.isInitialized) return@addUpdateListener
+                val p = it.animatedValue as Float
+                previewWidthDp = (startW + (COLLAPSED_ICON_CONTENT_DP - startW) * p).dp
+                previewHeightDp = (startH * (1f - p)).dp
+                params.width = (previewWidthDp.value + 4f).dpToPx().toInt()
+                params.x = (startX + (endX - startX) * p).roundToInt()
+                params.y = (startY + (endY - startY) * p).roundToInt()
+                runCatching { windowManager.updateViewLayout(composeView, params) }
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (token != collapseToken) return
+                    collapseAnimation = null
+                    finishCollapse(endX, endY)
+                }
+            })
+        }
+        collapseAnimation = animator
+        animator.start()
+    }
+
+    /** Lands the morph on the icon: swap the content, keep the spot, then let go. */
+    private fun finishCollapse(endX: Int, endY: Int) {
+        if (isDestroyed) return
+        params.x = endX
+        params.y = endY
+        isCollapsed = true
+        YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_COLLAPSED)
+        updateWindowLayoutSize()
+        // Use the spot the morph landed on. Recomputing it here would measure the icon-sized
+        // view instead of the card it started from and could snap the icon elsewhere.
+        iconOnRight = endX > 0
+        iconY = endY
+        hasIconPosition = true
+        wlog("icon[$displayId]: x=$endX y=$endY right=${endX > 0}")
+        runCatching { windowManager.updateViewLayout(composeView, params) }
+        // isCollapsed already gates the surface callbacks; the size flags can go now.
+        isResizingLayout = false
+        isAnimatingSize = false
+        mainHandler.postDelayed({ isCollapsing = false }, COLLAPSE_SETTLE_MS)
     }
 
     /**
@@ -1011,9 +1078,14 @@ class AppWindow(
      */
     fun expandFromCollapsed() {
         if (!isCollapsed || isCollapsing || isDestroyed) return
-        // A collapse fade may still be running when the icon is tapped again; its continuation
+        // A collapse morph may still be settling when the icon is tapped again; its continuation
         // must not shrink the window back down after this expand.
         cancelWindowFade()
+        cancelCollapseAnimation()
+        // The morph left the live size at the icon. Restore the committed size first, so the
+        // card grows back from its real size and not from 42x0.
+        previewWidthDp = windowWidthDp
+        previewHeightDp = windowHeightDp
         // The icon skips the orientation size swap on purpose, so a phone that rotated while
         // collapsed leaves the window with the old shape and the virtual display with the old
         // size.
@@ -1574,7 +1646,7 @@ class AppWindow(
     }
 
     private fun rememberSizeForOrientation() {
-        if (isCollapsed || isMini) return
+        if (isCollapsed || isMini || isCollapsing) return
         // Never store a broken size: it would be restored on the next rotation and the window
         // would stay a sliver.
         if (previewWidthDp.value < MIN_WINDOW_WIDTH_DP ||
@@ -1653,7 +1725,7 @@ class AppWindow(
      * Collapsed icon placement: the side and height the user last put it on, or, the first
      * time, the side the window was on. It never lands in the middle of the screen.
      */
-    private fun placeCollapsedIcon() {
+    private fun collapsedIconSpot(): Pair<Int, Int> {
         val right = if (hasIconPosition) iconOnRight else params.x > 0
         val vertical = iconRangeY()
         val y = freeIconY(
@@ -1661,12 +1733,17 @@ class AppWindow(
             right,
             vertical
         )
-        params.x = if (right) iconRangeX() else -iconRangeX()
+        return (if (right) iconRangeX() else -iconRangeX()) to y
+    }
+
+    private fun placeCollapsedIcon() {
+        val (x, y) = collapsedIconSpot()
+        params.x = x
         params.y = y
-        iconOnRight = right
-        iconY = params.y
+        iconOnRight = x > 0
+        iconY = y
         hasIconPosition = true
-        wlog("icon[$displayId]: x=${params.x} y=${params.y} right=$right")
+        wlog("icon[$displayId]: x=$x y=$y right=${x > 0}")
         runCatching { windowManager.updateViewLayout(composeView, params) }
     }
 
@@ -1871,6 +1948,9 @@ class AppWindow(
 
     /** Drag and fling from the title bar. The bar's own buttons handle taps. */
     private fun handleBarTouch(event: MotionEvent) {
+        // The collapse morph owns the window: a touch mid-flight would drag it away from the
+        // icon it is flying to.
+        if (isCollapsing) return
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 xAnimation?.cancel()

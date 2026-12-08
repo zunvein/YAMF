@@ -72,6 +72,7 @@ fun AppWindowScreen(
     isMini: Boolean,
     isSmall: Boolean,
     isRotating: Boolean,
+    isCollapsing: Boolean,
     taskIcon: Bitmap?,
     taskLabel: String,
     windowWidthDp: Dp,
@@ -129,12 +130,12 @@ fun AppWindowScreen(
     // "old width + new height" frames and resize the virtual display on every one of them, which
     // on this phone looked like a fat, half-off window for seconds. Same while a finger is on the
     // resize handle. The tween is only for Small and the opening animation.
-    val currentWidth = if (isRotating || isResizing) {
+    val currentWidth = if (isRotating || isResizing || isCollapsing) {
         if (isMini) windowWidthDp / 2 else windowWidthDp
     } else {
         animatedWidth
     }
-    val currentHeight = if (isRotating || isResizing) {
+    val currentHeight = if (isRotating || isResizing || isCollapsing) {
         if (isMini) windowHeightDp / 2 else windowHeightDp
     } else {
         animatedHeight
@@ -155,10 +156,10 @@ fun AppWindowScreen(
     ) {
         Crossfade(
             targetState = isCollapsed,
-            // Collapsing fades the whole window out first (AppWindow.collapse), so the content
-            // swap must be instant: animating it inside the 46dp icon window showed the old
-            // content squeezed there instead of a fade. Expanding still crossfades as it grows.
-            animationSpec = tween(if (isCollapsed) 0 else 200, easing = FastOutSlowInEasing),
+            // Collapsing morphs the whole card into the icon first (AppWindow.collapse), so the
+            // content swap is a short crossfade at the icon's size; expanding still takes the
+            // full 200ms while the window grows.
+            animationSpec = tween(if (isCollapsed) 120 else 200, easing = FastOutSlowInEasing),
             label = "collapsedCrossfade"
         ) { collapsed ->
             if (collapsed) {
