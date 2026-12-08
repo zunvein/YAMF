@@ -181,12 +181,15 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   side instead of running the window placement logic. Its clamp uses `Display.getSize()`, the
   app area, so it cannot sit under the cutout or the navigation bar.
 - A View/Compose alpha does not reach the `SurfaceView`'s own layer, so nothing about collapse
-  may depend on a Compose fade of the app content. Collapse animates the **window rect**:
-  `AppWindow.collapse` drives `previewWidthDp/HeightDp` + `params.width/x/y` from one
-  ValueAnimator (240ms), so the card and its surface shrink and fly to the icon's spot; the
-  card→icon crossfade is the last 120ms, at the icon's size. `isResizingLayout` +
-  `isAnimatingSize` must stay on for the whole morph or every frame resizes the virtual
-  display. Minimize/restore still fade `params.alpha` (inherited by the surface layer).
+  may depend on a Compose fade of the app content. Collapse/expand animate the **card inside a
+  pinned window**: `AppWindow.collapse`/`expandFromCollapsed` pin `params.width/height` to the
+  card's rect once, then only change `previewWidthDp/HeightDp` (the card and its surface shrink
+  or grow) and `params.x/y` per frame. Resizing the *window* per frame makes WindowManager
+  reallocate its buffer every frame — that was the stutter. The window is NOT_TOUCHABLE during
+  the morph; the card fades to 0 as it lands (`cardAlpha`) so the icon is not covered, and the
+  card→icon crossfade is 150ms. The duration comes from `animationSpeed` (100..600ms, 0 =
+  instant). `isResizingLayout` + `isAnimatingSize` must stay on for the whole morph or every
+  frame resizes the virtual display. Close fades `params.alpha` for the same reason.
   Do not "fix" collapse with an alpha fade: the owner rejected that, the window has to visibly
   move to the icon, not dissolve where it stands.
 - A rotation is one hard cut, never a tween. `AppWindow.rotate()` sets `rotationSettling`, which

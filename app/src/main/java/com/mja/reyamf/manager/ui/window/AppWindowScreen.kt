@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -73,6 +74,7 @@ fun AppWindowScreen(
     isSmall: Boolean,
     isRotating: Boolean,
     isCollapsing: Boolean,
+    cardAlpha: Float,
     taskIcon: Bitmap?,
     taskLabel: String,
     windowWidthDp: Dp,
@@ -157,9 +159,9 @@ fun AppWindowScreen(
         Crossfade(
             targetState = isCollapsed,
             // Collapsing morphs the whole card into the icon first (AppWindow.collapse), so the
-            // content swap is a short crossfade at the icon's size; expanding still takes the
-            // full 200ms while the window grows.
-            animationSpec = tween(if (isCollapsed) 120 else 200, easing = FastOutSlowInEasing),
+            // content swap is a short crossfade at the icon's size; expanding crossfades the
+            // icon out while the card fades in and grows.
+            animationSpec = tween(150, easing = FastOutSlowInEasing),
             label = "collapsedCrossfade"
         ) { collapsed ->
             if (collapsed) {
@@ -198,7 +200,10 @@ fun AppWindowScreen(
                 }
             } else {
                 // Normal or Mini state: Window Card container
-                Box(contentAlignment = Alignment.BottomEnd) {
+                Box(
+                    modifier = Modifier.alpha(cardAlpha),
+                    contentAlignment = Alignment.BottomEnd
+                ) {
                     Box(
                         modifier = Modifier
                             .border(
