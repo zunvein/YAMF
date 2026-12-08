@@ -17,6 +17,12 @@ object WindowOrientation {
     /** Content is taller than wide. */
     const val PORTRAIT = 2
 
+    /**
+     * The app locks to the orientation it launched in (SCREEN_ORIENTATION_LOCKED). Follow the
+     * phone at creation, but do not offer Rotate: the app will keep its launch orientation.
+     */
+    const val LOCKED = 3
+
     // ActivityInfo.SCREEN_ORIENTATION_* values, duplicated so the JVM unit tests do not need
     // an android.jar on the classpath. Anything that can follow the sensor stays AUTO.
     private const val ORIENTATION_LANDSCAPE = 0
@@ -27,6 +33,7 @@ object WindowOrientation {
     private const val ORIENTATION_REVERSE_PORTRAIT = 9
     private const val ORIENTATION_USER_LANDSCAPE = 11
     private const val ORIENTATION_USER_PORTRAIT = 12
+    private const val ORIENTATION_LOCKED = 14
 
     /**
      * Lock implied by an activity's `android:screenOrientation`. `unspecified`, `sensor`,
@@ -42,6 +49,8 @@ object WindowOrientation {
         ORIENTATION_SENSOR_PORTRAIT,
         ORIENTATION_REVERSE_PORTRAIT,
         ORIENTATION_USER_PORTRAIT -> PORTRAIT
+
+        ORIENTATION_LOCKED -> LOCKED
 
         else -> AUTO
     }

@@ -32,6 +32,13 @@ class WindowOrientationTest {
     }
 
     @Test
+    fun `locked activities are pinned without a shape`() {
+        assertEquals(WindowOrientation.LOCKED, WindowOrientation.lockForScreenOrientation(14))
+        assertEquals(1, WindowOrientation.shapeFor(WindowOrientation.LOCKED, phoneLandscape = true))
+        assertEquals(0, WindowOrientation.shapeFor(WindowOrientation.LOCKED, phoneLandscape = false))
+    }
+
+    @Test
     fun `shape follows the lock and falls back to the phone`() {
         assertEquals(1, WindowOrientation.shapeFor(WindowOrientation.LANDSCAPE, phoneLandscape = false))
         assertEquals(0, WindowOrientation.shapeFor(WindowOrientation.PORTRAIT, phoneLandscape = true))
