@@ -89,6 +89,7 @@ fun AppWindowScreen(
     onMinimizeBackground: () -> Unit,
     onToggleSmall: () -> Unit,
     onRotate: () -> Unit,
+    onScreenshot: () -> Unit,
     onFullscreen: () -> Unit,
     onCollapse: () -> Unit,
     onClose: () -> Unit,
@@ -228,6 +229,7 @@ fun AppWindowScreen(
                                         onToggleSmall = onToggleSmall,
                                         isSmall = isSmall,
                                         onRotate = onRotate,
+                                        onScreenshot = onScreenshot,
                                         onTogglePin = onTogglePin,
                                         isPinned = isPinned,
                                         canRotate = canRotate,
@@ -320,6 +322,7 @@ private fun TitleBar(
     onToggleSmall: () -> Unit,
     isSmall: Boolean,
     onRotate: () -> Unit,
+    onScreenshot: () -> Unit,
     onTogglePin: () -> Unit,
     isPinned: Boolean,
     canRotate: Boolean,
@@ -491,6 +494,16 @@ private fun TitleBar(
                         }
                     )
                 }
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.screenshot)) },
+                    leadingIcon = {
+                        Icon(painterResource(R.drawable.ic_screenshot), contentDescription = null)
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onScreenshot()
+                    }
+                )
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.pin_on_top)) },
                     leadingIcon = {

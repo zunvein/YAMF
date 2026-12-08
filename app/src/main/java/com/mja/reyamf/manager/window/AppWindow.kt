@@ -2,6 +2,7 @@ package com.mja.reyamf.manager.window
 
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
+import android.content.ContentValues
 import android.content.Context
 import android.content.Context.DISPLAY_SERVICE
 import android.content.Context.WINDOW_SERVICE
@@ -16,10 +17,12 @@ import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.provider.MediaStore
 import android.view.Choreographer
 import android.view.Display
 import android.view.Gravity
@@ -27,6 +30,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
+import android.view.PixelCopy
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.TextureView
@@ -406,6 +410,9 @@ class AppWindow(
                         },
                         onRotate = {
                             rotateShape()
+                        },
+                        onScreenshot = {
+                            captureScreenshot()
                         },
                         onFullscreen = {
                             YAMFManagerProxy.moveToFullscreen(displayId)
@@ -1273,6 +1280,85 @@ class AppWindow(
         val maxHeight = (size.y / density - TITLE_BAR_HEIGHT_DP - 12f).coerceAtLeast(160f)
         val (w, h) = WindowOrientation.fitInto(widthDp, heightDp, maxWidth, maxHeight)
         return w.coerceAtLeast(MIN_WINDOW_WIDTH_DP) to h.coerceAtLeast(MIN_WINDOW_HEIGHT_DP)
+    }
+
+    /**
+     * Saves the app's current frame to Pictures/YAMF. A SurfaceView's content is not part of the
+     * view hierarchy, so it is read back with PixelCopy; a TextureView exposes getBitmap. The
+     * bitmap is the window's pixel size, which is the resolution the app actually renders at.
+     */
+    private fun captureScreenshot() {
+        if (isDestroyed || isCollapsed || isMini) return
+        val view = surfaceView
+        val width = view.width
+        val height = view.height
+        if (width <= 0 || height <= 0) {
+            wlog("shot[$displayId]: view not laid out ${width}x$height")
+            TipUtil.showToast("Screenshot failed")
+            return
+        }
+        when (view) {
+            is TextureView -> {
+                val bitmap = view.bitmap
+                if (bitmap == null) {
+                    wlog("shot[$displayId]: texture bitmap null")
+                    TipUtil.showToast("Screenshot failed")
+                } else {
+                    saveScreenshot(bitmap)
+                }
+            }
+            is SurfaceView -> {
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                PixelCopy.request(
+                    view,
+                    bitmap,
+                    { result ->
+                        if (result == PixelCopy.SUCCESS) {
+                            saveScreenshot(bitmap)
+                        } else {
+                            wlog("shot[$displayId]: pixel copy result=$result")
+                            TipUtil.showToast("Screenshot failed")
+                        }
+                    },
+                    Handler(Looper.getMainLooper())
+                )
+            }
+            else -> TipUtil.showToast("Screenshot failed")
+        }
+    }
+
+    private fun saveScreenshot(bitmap: Bitmap) {
+        CoroutineScope(Dispatchers.IO).launch {
+            val name = "yamf_${System.currentTimeMillis()}.png"
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    Environment.DIRECTORY_PICTURES + "/YAMF"
+                )
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = runCatching {
+                resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            }.getOrNull()
+            if (uri == null) {
+                wlog("shot[$displayId]: insert failed")
+                TipUtil.showToast("Screenshot failed")
+                return@launch
+            }
+            val ok = runCatching {
+                resolver.openOutputStream(uri)?.use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                } ?: false
+            }.getOrDefault(false)
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            runCatching { resolver.update(uri, values, null, null) }
+            wlog("shot[$displayId]: saved=$ok uri=$uri")
+            TipUtil.showToast(if (ok) "Screenshot saved" else "Screenshot failed")
+        }
     }
 
     /**
