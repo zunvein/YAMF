@@ -723,14 +723,14 @@ object YAMFManager : IYAMFManager.Stub() {
                 val landscape = WindowOrientation.shapeFor(orientationLock, phoneLandscape) == 1
                 var wantedWidthDp = if (landscape) config.defaultWindowWidthLandscape.toFloat() else config.defaultWindowWidth.toFloat()
                 var wantedHeightDp = if (landscape) config.defaultWindowHeightLandscape.toFloat() else config.defaultWindowHeight.toFloat()
-                // The config slot can hold a size of the wrong shape (this phone's landscape
-                // defaults are 210x400). A landscape window must be wider than tall, whatever
-                // the slot says; otherwise a sensorLandscape game opens portrait.
-                if (landscape && wantedWidthDp <= wantedHeightDp) {
+                // Only a declared orientation forces the shape. AUTO/LOCKED use the configured
+                // slot as-is: this phone's landscape slot is 210x400 (portrait-shaped) on
+                // purpose, and swapping it made every app open horizontal in landscape.
+                if (orientationLock == WindowOrientation.LANDSCAPE && wantedWidthDp <= wantedHeightDp) {
                     val swap = wantedWidthDp
                     wantedWidthDp = wantedHeightDp
                     wantedHeightDp = swap
-                } else if (!landscape && wantedWidthDp >= wantedHeightDp) {
+                } else if (orientationLock == WindowOrientation.PORTRAIT && wantedWidthDp >= wantedHeightDp) {
                     val swap = wantedWidthDp
                     wantedWidthDp = wantedHeightDp
                     wantedHeightDp = swap

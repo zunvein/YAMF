@@ -61,6 +61,9 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   the window is reshaped instead. Letting it through rotates the VirtualDisplay: the content is
   rotated inside the surface while the injected touches stay in the old space (YouTube
   fullscreen: landscape picture, portrait touches). The display rotation must stay 0.
+- `createWindow` forces the window shape only for an activity that declares LANDSCAPE or
+  PORTRAIT. AUTO/LOCKED use the configured slot as-is: this phone's landscape slot is 210x400
+  (portrait-shaped) on purpose, and swapping it made every app open horizontal in landscape.
 - `VirtualDisplay.resize()` throws `IllegalArgumentException` for a non-positive size, and the
   throw runs on the system_server main thread: one zero frame from the window process
   soft-rebooted the phone. `YAMFManager.resizeVirtualDisplay` rejects `<= 0` and wraps the call;
