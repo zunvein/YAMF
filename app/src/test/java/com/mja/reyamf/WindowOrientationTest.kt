@@ -39,6 +39,13 @@ class WindowOrientationTest {
     }
 
     @Test
+    fun `requested orientation maps to a target shape`() {
+        listOf(0, 6, 8, 11).forEach { assertEquals(1, WindowOrientation.shapeForRequest(it)) }
+        listOf(1, 7, 9, 12).forEach { assertEquals(0, WindowOrientation.shapeForRequest(it)) }
+        listOf(-1, 2, 4, 10, 13, 14).forEach { assertEquals(-1, WindowOrientation.shapeForRequest(it)) }
+    }
+
+    @Test
     fun `shape follows the lock and falls back to the phone`() {
         assertEquals(1, WindowOrientation.shapeFor(WindowOrientation.LANDSCAPE, phoneLandscape = false))
         assertEquals(0, WindowOrientation.shapeFor(WindowOrientation.PORTRAIT, phoneLandscape = true))

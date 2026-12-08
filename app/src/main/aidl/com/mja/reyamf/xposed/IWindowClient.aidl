@@ -16,4 +16,6 @@ interface IWindowClient {
     void onResetAllWindow();
 
     void onRestoreRequested(int displayId);
+
+    void onRequestedOrientation(int displayId, int shape);
 }

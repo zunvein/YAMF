@@ -62,6 +62,21 @@ object WindowOrientation {
         else -> if (phoneLandscape) 1 else 0
     }
 
+    /** Shape an app's setRequestedOrientation asks for: 1 landscape, 0 portrait, -1 no reshape. */
+    fun shapeForRequest(requestedOrientation: Int): Int = when (requestedOrientation) {
+        ORIENTATION_LANDSCAPE,
+        ORIENTATION_SENSOR_LANDSCAPE,
+        ORIENTATION_REVERSE_LANDSCAPE,
+        ORIENTATION_USER_LANDSCAPE -> 1
+
+        ORIENTATION_PORTRAIT,
+        ORIENTATION_SENSOR_PORTRAIT,
+        ORIENTATION_REVERSE_PORTRAIT,
+        ORIENTATION_USER_PORTRAIT -> 0
+
+        else -> -1
+    }
+
     /**
      * Scales [width]x[height] down until it fits [maxWidth]x[maxHeight], keeping the aspect
      * ratio. Clamping the two axes independently turns a 16:9 landscape window on a portrait

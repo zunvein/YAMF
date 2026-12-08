@@ -27,6 +27,7 @@ object HookSystem {
         log(TAG, "buildtype: ${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) ${BuildConfig.BUILD_TYPE}")
         Initiator.init(classLoader)
         ActivityStarterHook.install(classLoader)
+        YAMFManager.installOrientationHook(classLoader)
 
         var serviceManagerHook: XposedInterface.HookHandle? = null
         serviceManagerHook = loadClass("android.os.ServiceManager", classLoader).findMethod {

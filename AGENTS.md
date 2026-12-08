@@ -57,6 +57,10 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   a windowed app opened from recents went fullscreen and left the window showing its display's
   home. `ActivityStarterHook` aborts that call for a task in `taskDisplayMap` and restores the
   window instead. Do not remove the hook without reproducing the fullscreen bug first.
+- `ActivityRecord.setRequestedOrientation` is swallowed for an activity on a YAMF display and
+  the window is reshaped instead. Letting it through rotates the VirtualDisplay: the content is
+  rotated inside the surface while the injected touches stay in the old space (YouTube
+  fullscreen: landscape picture, portrait touches). The display rotation must stay 0.
 - `VirtualDisplay.resize()` throws `IllegalArgumentException` for a non-positive size, and the
   throw runs on the system_server main thread: one zero frame from the window process
   soft-rebooted the phone. `YAMFManager.resizeVirtualDisplay` rejects `<= 0` and wraps the call;

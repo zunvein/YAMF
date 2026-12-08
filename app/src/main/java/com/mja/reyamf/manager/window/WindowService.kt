@@ -230,6 +230,12 @@ class WindowService : LifecycleService() {
                 activeWindows[displayId]?.revealForDock()
             }
         }
+
+        override fun onRequestedOrientation(displayId: Int, shape: Int) {
+            lifecycleScope.launch(Dispatchers.Main) {
+                activeWindows[displayId]?.applyRequestedShape(shape)
+            }
+        }
     }
 
     override fun onCreate() {

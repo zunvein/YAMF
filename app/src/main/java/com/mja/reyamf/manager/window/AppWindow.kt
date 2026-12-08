@@ -1184,11 +1184,31 @@ class AppWindow(
             return
         }
         lastStateChangeAt = SystemClock.uptimeMillis()
+        reshapeTo(if (orientation == 1) 0 else 1)
+    }
+
+    /**
+     * The app asked for this orientation through setRequestedOrientation (a video going
+     * fullscreen). The request was swallowed so the display does not rotate; the window is
+     * reshaped instead, which keeps the surface and the injected touches in the same space.
+     */
+    fun applyRequestedShape(shape: Int) {
+        if (isDestroyed) return
+        if (shape != 0 && shape != 1) return
+        if (shape == orientation) return
+        lastStateChangeAt = SystemClock.uptimeMillis()
+        wlog("requestedShape[$displayId]: app -> $shape")
+        reshapeTo(shape)
+    }
+
+    /** Swaps the window to [target] (0 portrait, 1 landscape), fitted to the screen. */
+    private fun reshapeTo(target: Int) {
+        if (target == orientation) return
         if (smallMode) exitSmall()
         val currentW = previewWidthDp.value
         val currentH = previewHeightDp.value
-        // Remember what the shape we are leaving had, so a second Rotate or a phone rotation
-        // after switching back to auto restores a sane size instead of the pre-rotate one.
+        // Remember what the shape we are leaving had, so a later phone rotation in auto mode
+        // (or a second Rotate) restores a sane size instead of the pre-rotate one.
         if (orientation == 1) {
             landscapeWidthDp = currentW
             landscapeHeightDp = currentH
@@ -1196,14 +1216,16 @@ class AppWindow(
             portraitWidthDp = currentW
             portraitHeightDp = currentH
         }
-        val (fittedW, fittedH) = fitSizeToScreen(currentH, currentW)
-        orientation = if (orientation == 1) 0 else 1
-        orientationLock = if (orientation == 1) {
+        val targetW = if (target == 1) maxOf(currentW, currentH) else minOf(currentW, currentH)
+        val targetH = if (target == 1) minOf(currentW, currentH) else maxOf(currentW, currentH)
+        val (fittedW, fittedH) = fitSizeToScreen(targetW, targetH)
+        orientation = target
+        orientationLock = if (target == 1) {
             WindowOrientation.LANDSCAPE
         } else {
             WindowOrientation.PORTRAIT
         }
-        if (orientation == 1) {
+        if (target == 1) {
             landscapeWidthDp = fittedW
             landscapeHeightDp = fittedH
         } else {
@@ -1216,7 +1238,7 @@ class AppWindow(
         windowWidthDp = fittedW.dp
         windowHeightDp = fittedH.dp
         updateWindowLayoutSize()
-        if (orientation == 1) {
+        if (target == 1) {
             applyLandscapePlacement()
         } else {
             params.x = 0
@@ -1225,7 +1247,7 @@ class AppWindow(
         runCatching { windowManager.updateViewLayout(composeView, params) }
         applyVirtualDisplaySize()
         wlog(
-            "rotateShape[$displayId]: ->$orientation lock=$orientationLock " +
+            "reshape[$displayId]: ->$target lock=$orientationLock " +
                 "size=${fittedW.toInt()}x${fittedH.toInt()}"
         )
         // Same settle guard as a phone rotation: the surface catches up within a frame or two.

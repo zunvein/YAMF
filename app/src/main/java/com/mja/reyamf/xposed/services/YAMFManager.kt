@@ -46,6 +46,9 @@ import com.mja.reyamf.xposed.compat.getObjectAs
 import com.mja.reyamf.xposed.compat.getObjectField
 import com.mja.reyamf.xposed.compat.invokeMethod
 import com.mja.reyamf.xposed.compat.invokeMethodAs
+import com.mja.reyamf.xposed.compat.hookBefore
+import com.mja.reyamf.xposed.compat.loadClass
+import com.mja.reyamf.xposed.compat.XpParam
 import kotlinx.coroutines.delay
 import com.mja.reyamf.BuildConfig
 import com.mja.reyamf.common.gson
@@ -404,6 +407,18 @@ object YAMFManager : IYAMFManager.Stub() {
     }
 
     fun hasActiveSessions(): Boolean = sessions.isNotEmpty()
+
+    /** True when [displayId] is one of our virtual displays. */
+    fun hasSession(displayId: Int): Boolean = sessions.containsKey(displayId)
+
+    /** Tells the window process that the app asked for [shape] (0 portrait, 1 landscape). */
+    fun notifyRequestedShape(displayId: Int, shape: Int) {
+        runMain {
+            forEachWindowClient { client ->
+                runCatching { client.onRequestedOrientation(displayId, shape) }
+            }
+        }
+    }
 
     /**
      * Virtual display a task belongs to, or null. The task map is fed by task updates; a task
@@ -833,6 +848,54 @@ object YAMFManager : IYAMFManager.Stub() {
         // Title bar (34dp) + border/padding (12dp), the same reserve AppWindow uses.
         val maxHeight = (heightPx / density - 34f - 12f).coerceAtLeast(160f)
         return WindowOrientation.fitInto(widthDp, heightDp, maxWidth, maxHeight)
+    }
+
+    /**
+     * `ActivityRecord.setRequestedOrientation` is how an app asks for landscape/portrait at
+     * runtime (a video going fullscreen). Letting it through rotates the VirtualDisplay: the
+     * content is then rotated inside the surface while the injected touches stay in the old
+     * space. Swallow the fixed requests and reshape the window instead; the display rotation
+     * stays 0, so the surface and the touch coordinates agree.
+     */
+    fun installOrientationHook(classLoader: ClassLoader) {
+        runCatching {
+            val recordClass = loadClass("com.android.server.wm.ActivityRecord", classLoader)
+            val methods = recordClass.declaredMethods.filter { m ->
+                m.name == "setRequestedOrientation" &&
+                    m.parameterTypes.size == 1 &&
+                    m.parameterTypes[0] == Int::class.javaPrimitiveType
+            }
+            if (methods.isEmpty()) {
+                log(TAG, "ActivityRecord.setRequestedOrientation not found; runtime rotation unhandled")
+                return
+            }
+            methods.forEach { method ->
+                method.hookBefore { param ->
+                    runCatching { onSetRequestedOrientation(param) }.onFailure {
+                        log(TAG, "setRequestedOrientation hook error", it)
+                    }
+                }
+            }
+            log(TAG, "Hooked ActivityRecord.setRequestedOrientation (${methods.size})")
+        }.onFailure { log(TAG, "Failed to install the orientation hook", it) }
+    }
+
+    private fun onSetRequestedOrientation(param: XpParam) {
+        val record = param.thisObject ?: return
+        val requested = param.args.getOrNull(0) as? Int ?: return
+        val displayId = runCatching { callMethod(record, "getDisplayId") as? Int }.getOrNull()
+            ?: runCatching { getIntField(record, "mDisplayId") }.getOrNull()
+            ?: return
+        if (!sessions.containsKey(displayId)) return
+        val shape = WindowOrientation.shapeForRequest(requested)
+        if (shape < 0) return
+        // Swallow: the display must not rotate; the window is reshaped instead.
+        param.result = null
+        log(
+            TAG,
+            "setRequestedOrientation display=$displayId requested=$requested -> shape=$shape (swallowed)"
+        )
+        notifyRequestedShape(displayId, shape)
     }
 
     init {
