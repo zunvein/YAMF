@@ -114,6 +114,8 @@ class AppWindow(
         private const val MINIMIZE_FADE_MS = 160L
         /** Collapse crossfade length; matches the Crossfade in AppWindowScreen. */
         private const val COLLAPSE_TWEEN_MS = 200L
+        /** How long the icon takes to slide from the card's spot to its own. */
+        private const val ICON_GLIDE_MS = 160L
         /** Collapse / expand / close tween is 200ms; leave it alone for longer than that. */
         private const val RAISE_QUIET_MS = 400L
 
@@ -570,32 +572,64 @@ class AppWindow(
         collapsedWindowX = restoreX
         collapsedWindowY = restoreY
         collapsedOrientation = orientation
-        wlog("collapse[$displayId]: $source x=${params.x} y=${params.y} hidden=$isHidden")
+        val (endX, endY) = collapsedIconSpot()
+        wlog(
+            "collapse[$displayId]: $source x=${params.x} y=${params.y} " +
+                "-> $endX,$endY hidden=$isHidden"
+        )
         isCollapsing = true
         isCollapsed = true
         YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_COLLAPSED)
         // The app content is its own SurfaceView layer; the Compose crossfade cannot fade it,
         // so it is faded here or it stays fully visible until the crossfade ends.
-        val fade = ValueAnimator.ofFloat(1f, 0f).apply {
+        ValueAnimator.ofFloat(1f, 0f).apply {
             duration = COLLAPSE_TWEEN_MS
             addUpdateListener { setAppSurfaceAlpha(it.animatedValue as Float) }
-        }
-        cancelCollapseAnimation()
-        collapseAnimation = fade
-        fade.start()
+        }.start()
         // The layout change waits for the crossfade: this is the exact mirror of the expand.
         composeView.postDelayed({
-            if (isCollapsed && !isClosing && !isDestroyed) finishCollapse()
+            if (isCollapsed && !isClosing && !isDestroyed) finishCollapse(endX, endY)
         }, COLLAPSE_TWEEN_MS)
     }
 
-    /** Lands the crossfade on the icon: the window is now only the icon, at its spot. */
-    private fun finishCollapse() {
+    /**
+     * Lands the crossfade on the icon. The window becomes the icon first and then glides to its
+     * spot: moving a 46dp window is cheap, and the icon does not jump there in one frame.
+     */
+    private fun finishCollapse(endX: Int, endY: Int) {
         if (isDestroyed) return
-        collapseAnimation = null
-        isCollapsing = false
         updateWindowLayoutSize()
-        placeCollapsedIcon()
+        val startX = params.x
+        val startY = params.y
+        val glide = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = ICON_GLIDE_MS
+            // Decelerate: the icon leaves quickly and settles onto the edge.
+            interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+            addUpdateListener {
+                if (isDestroyed) return@addUpdateListener
+                val p = it.animatedValue as Float
+                params.x = (startX + (endX - startX) * p).roundToInt()
+                params.y = (startY + (endY - startY) * p).roundToInt()
+                runCatching { windowManager.updateViewLayout(composeView, params) }
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (animation !== collapseAnimation || isDestroyed) return
+                    collapseAnimation = null
+                    params.x = endX
+                    params.y = endY
+                    iconOnRight = endX > 0
+                    iconY = endY
+                    hasIconPosition = true
+                    wlog("icon[$displayId]: x=$endX y=$endY right=${endX > 0}")
+                    runCatching { windowManager.updateViewLayout(composeView, params) }
+                    isCollapsing = false
+                }
+            })
+        }
+        cancelCollapseAnimation()
+        collapseAnimation = glide
+        glide.start()
     }
 
     private fun cancelCollapseAnimation() {
