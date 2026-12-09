@@ -180,19 +180,12 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   release, remembers that side plus a vertical offset, and `rotate()` re-places it on the same
   side instead of running the window placement logic. Its clamp uses `Display.getSize()`, the
   app area, so it cannot sit under the cutout or the navigation bar.
-- A View/Compose alpha does not reach the `SurfaceView`'s own layer, so the collapse crossfade
-  cannot fade the app content by itself. Collapse mirrors the expand: `isCollapsed = true` starts
-  the crossfade at the card's real size, the app surface is faded through
-  `SurfaceControl.Transaction.setAlpha`, and `updateWindowLayoutSize()` / `placeCollapsedIcon()`
-  run only after the crossfade (200ms), never in the same frame. Doing it in the same frame
-  played the fade inside 46dp and made the whole card jump to the edge; sliding the window there
-  made the card lurch. Do not animate the window rect during the collapse. Minimize/restore fade
-  `params.alpha`, which the surface layer inherits.
-- The collapsed icon branch must fill the Crossfade's box and centre its content (`fillMaxSize`
-  + `Alignment.Center`), and the collapsed window must be exactly `collapsedIconPx`, not
-  WRAP_CONTENT. The Crossfade lays its children out top-start: an uncentred icon sat at the
-  card's corner while the card was still composed, then jumped to the centre when the card was
-  disposed — the "teleport to the side" the owner kept seeing.
+- A View/Compose alpha does not reach the `SurfaceView`'s own layer; the collapse crossfade
+  only fades the chrome. The collapse/expand/close/minimize code is the original d0a59da code:
+  every attempt to animate the window rect for the collapse (per-frame resize, slide, glide,
+  icon centring) was rejected, and one of them broke the expand. Do not touch it again without
+  the owner asking; if a collapse animation is ever requested, change one thing at a time and
+  test the expand right after.
 - A rotation is one hard cut, never a tween. `AppWindow.rotate()` sets `rotationSettling`, which
   makes the Compose size animation snap and ignores surface-driven VirtualDisplay resizes until
   the settle job (300ms) lifts it; the clamp then runs against the *target* size, not the view

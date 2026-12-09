@@ -1,8 +1,5 @@
 package com.mja.reyamf.manager.window
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.ContentValues
@@ -34,7 +31,6 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.PixelCopy
-import android.view.SurfaceControl
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.TextureView
@@ -42,7 +38,6 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.view.animation.PathInterpolator
 import androidx.annotation.RequiresApi
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.compose.runtime.getValue
@@ -110,12 +105,6 @@ class AppWindow(
 
         /** Close animation length; the window is removed when it ends. */
         private const val CLOSE_ANIM_MS = 200L
-        /** Minimize / restore fade length. */
-        private const val MINIMIZE_FADE_MS = 160L
-        /** Collapse crossfade length; matches the Crossfade in AppWindowScreen. */
-        private const val COLLAPSE_TWEEN_MS = 200L
-        /** How long the icon takes to slide from the card's spot to its own. */
-        private const val ICON_GLIDE_MS = 160L
         /** Collapse / expand / close tween is 200ms; leave it alone for longer than that. */
         private const val RAISE_QUIET_MS = 400L
 
@@ -174,11 +163,6 @@ class AppWindow(
     private var iconOnRight = false
     private var iconY = 0
     private var isClosing by mutableStateOf(false)
-    /** True while the collapse crossfade runs; the window becomes the icon when it ends. */
-    private var isCollapsing = false
-    private var collapseAnimation: ValueAnimator? = null
-    /** params.alpha fade for minimize/restore; a Compose alpha cannot reach the surface. */
-    private var windowAlphaAnimator: ValueAnimator? = null
 
     private var taskIcon by mutableStateOf<Bitmap?>(null)
     private var taskLabel by mutableStateOf("")
@@ -435,7 +419,15 @@ class AppWindow(
                             performClose()
                         },
                         onCollapse = {
-                            collapse()
+                            collapsedWindowX = params.x
+                            collapsedWindowY = params.y
+                            collapsedOrientation = orientation
+                            wlog("collapse[$displayId]: x=${params.x} y=${params.y} hidden=$isHidden")
+                            lastStateChangeAt = SystemClock.uptimeMillis()
+                            isCollapsed = true
+                            YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_COLLAPSED)
+                            updateWindowLayoutSize()
+                            placeCollapsedIcon()
                         },
                         onClose = {
                             performClose()
@@ -531,7 +523,6 @@ class AppWindow(
         lastStateChangeAt = SystemClock.uptimeMillis()
         sizeAnimationJob?.cancel()
         sizeAnimationJob = null
-        cancelCollapseAnimation()
         if (config.animationSpeed <= 0f) {
             onDestroy()
             return
@@ -555,138 +546,6 @@ class AppWindow(
         }
     }
 
-    /**
-     * Collapse to the floating icon. Same order as the expand, which is the animation that feels
-     * right: the crossfade plays at the card's real size and the window only becomes the icon
-     * once it has finished. Shrinking the window in the same frame played the fade inside 46dp,
-     * which is why it was invisible; sliding it there made the whole card lurch at the edge.
-     */
-    private fun collapse(
-        restoreX: Int = params.x,
-        restoreY: Int = params.y,
-        source: String = "menu"
-    ) {
-        if (isCollapsed || isCollapsing || isClosing || isDestroyed) return
-        if (!::composeView.isInitialized) return
-        lastStateChangeAt = SystemClock.uptimeMillis()
-        collapsedWindowX = restoreX
-        collapsedWindowY = restoreY
-        collapsedOrientation = orientation
-        val (endX, endY) = collapsedIconSpot()
-        wlog(
-            "collapse[$displayId]: $source x=${params.x} y=${params.y} " +
-                "-> $endX,$endY hidden=$isHidden"
-        )
-        isCollapsing = true
-        isCollapsed = true
-        YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_COLLAPSED)
-        // The app content is its own SurfaceView layer; the Compose crossfade cannot fade it,
-        // so it is faded here or it stays fully visible until the crossfade ends.
-        ValueAnimator.ofFloat(1f, 0f).apply {
-            duration = COLLAPSE_TWEEN_MS
-            addUpdateListener { setAppSurfaceAlpha(it.animatedValue as Float) }
-        }.start()
-        // The layout change waits for the crossfade: this is the exact mirror of the expand.
-        composeView.postDelayed({
-            if (isCollapsed && !isClosing && !isDestroyed) finishCollapse(endX, endY)
-        }, COLLAPSE_TWEEN_MS)
-    }
-
-    /**
-     * Lands the crossfade on the icon. The window becomes the icon first and then glides to its
-     * spot: moving a 46dp window is cheap, and the icon does not jump there in one frame.
-     */
-    private fun finishCollapse(endX: Int, endY: Int) {
-        if (isDestroyed) return
-        // The window becomes exactly the icon, not WRAP_CONTENT: the icon branch fills the
-        // window and stays centred, so disposing the card and resizing the window move nothing.
-        params.width = collapsedIconPx
-        params.height = collapsedIconPx
-        runCatching { windowManager.updateViewLayout(composeView, params) }
-        val startX = params.x
-        val startY = params.y
-        val glide = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = ICON_GLIDE_MS
-            // Decelerate: the icon leaves quickly and settles onto the edge.
-            interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
-            addUpdateListener {
-                if (isDestroyed) return@addUpdateListener
-                val p = it.animatedValue as Float
-                params.x = (startX + (endX - startX) * p).roundToInt()
-                params.y = (startY + (endY - startY) * p).roundToInt()
-                runCatching { windowManager.updateViewLayout(composeView, params) }
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    if (animation !== collapseAnimation || isDestroyed) return
-                    collapseAnimation = null
-                    params.x = endX
-                    params.y = endY
-                    iconOnRight = endX > 0
-                    iconY = endY
-                    hasIconPosition = true
-                    wlog("icon[$displayId]: x=$endX y=$endY right=${endX > 0}")
-                    runCatching { windowManager.updateViewLayout(composeView, params) }
-                    isCollapsing = false
-                }
-            })
-        }
-        cancelCollapseAnimation()
-        collapseAnimation = glide
-        glide.start()
-    }
-
-    private fun cancelCollapseAnimation() {
-        val animator = collapseAnimation
-        collapseAnimation = null
-        animator?.cancel()
-    }
-
-    /** Fades the app's own SurfaceView layer; a Compose alpha cannot reach it. */
-    private fun setAppSurfaceAlpha(alpha: Float) {
-        val view = surfaceView as? SurfaceView ?: return
-        val control = runCatching { view.surfaceControl }.getOrNull() ?: return
-        runCatching {
-            SurfaceControl.Transaction().setAlpha(control, alpha.coerceIn(0f, 1f)).apply()
-        }
-    }
-
-    /**
-     * Fades params.alpha. Window alpha is inherited by the surface's child layer, so unlike a
-     * View/Compose alpha this one also fades the app content.
-     */
-    private fun fadeWindowAlpha(to: Float, durationMs: Long, onEnd: (() -> Unit)? = null) {
-        val previous = windowAlphaAnimator
-        windowAlphaAnimator = null
-        previous?.cancel()
-        if (isDestroyed || !::composeView.isInitialized || durationMs <= 0L) {
-            params.alpha = to
-            runCatching { windowManager.updateViewLayout(composeView, params) }
-            onEnd?.invoke()
-            return
-        }
-        val animator = ValueAnimator.ofFloat(params.alpha, to).apply {
-            duration = durationMs
-            interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
-            addUpdateListener {
-                if (isDestroyed) return@addUpdateListener
-                params.alpha = it.animatedValue as Float
-                runCatching { windowManager.updateViewLayout(composeView, params) }
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    if (animation !== windowAlphaAnimator || isDestroyed) return
-                    windowAlphaAnimator = null
-                    params.alpha = to
-                    runCatching { windowManager.updateViewLayout(composeView, params) }
-                    onEnd?.invoke()
-                }
-            })
-        }
-        windowAlphaAnimator = animator
-        animator.start()
-    }
-
     fun onDestroy() {
         if (isDestroyed) return
         isDestroyed = true
@@ -698,9 +557,6 @@ class AppWindow(
         runCatching {
             sizeAnimationJob?.cancel()
             sizeAnimationJob = null
-            cancelCollapseAnimation()
-            windowAlphaAnimator?.cancel()
-            windowAlphaAnimator = null
             xAnimation?.cancel()
             yAnimation?.cancel()
             velocityTracker?.recycle()
@@ -1215,15 +1071,9 @@ class AppWindow(
         isHidden = true
         WindowService.noteWindowHidden(displayId)
         YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_MINIMIZED)
-        // Untouchable right away: the fade is visual only, and an already-hidden window must
-        // never eat a tap while it plays.
+        params.alpha = 0f
         params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         runCatching { windowManager.updateViewLayout(composeView, params) }
-        fadeWindowAlpha(0f, MINIMIZE_FADE_MS) {
-            if (!isHidden || isDestroyed) return@fadeWindowAlpha
-            params.alpha = 0f
-            runCatching { windowManager.updateViewLayout(composeView, params) }
-        }
     }
 
     /**
@@ -1268,11 +1118,9 @@ class AppWindow(
         rotate(currentPhoneRotation())
         // A window hidden in landscape can land half off the portrait screen.
         clampToScreen()
+        params.alpha = 1f
         params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         runCatching { windowManager.updateViewLayout(composeView, params) }
-        // Fade in from whatever alpha the minimize fade left behind, so a quick restore never
-        // flashes the window at full opacity.
-        if (params.alpha < 1f) fadeWindowAlpha(1f, MINIMIZE_FADE_MS) else params.alpha = 1f
         // A restored window must also come to the front; otherwise it stays under the window
         // the user opened last and looks invisible.
         bringViewsToFront()
@@ -1700,7 +1548,7 @@ class AppWindow(
      * Collapsed icon placement: the side and height the user last put it on, or, the first
      * time, the side the window was on. It never lands in the middle of the screen.
      */
-    private fun collapsedIconSpot(): Pair<Int, Int> {
+    private fun placeCollapsedIcon() {
         val right = if (hasIconPosition) iconOnRight else params.x > 0
         val vertical = iconRangeY()
         val y = freeIconY(
@@ -1708,17 +1556,12 @@ class AppWindow(
             right,
             vertical
         )
-        return (if (right) iconRangeX() else -iconRangeX()) to y
-    }
-
-    private fun placeCollapsedIcon() {
-        val (x, y) = collapsedIconSpot()
-        params.x = x
+        params.x = if (right) iconRangeX() else -iconRangeX()
         params.y = y
-        iconOnRight = x > 0
-        iconY = y
+        iconOnRight = right
+        iconY = params.y
         hasIconPosition = true
-        wlog("icon[$displayId]: x=$x y=$y right=${x > 0}")
+        wlog("icon[$displayId]: x=${params.x} y=${params.y} right=$right")
         runCatching { windowManager.updateViewLayout(composeView, params) }
     }
 
@@ -1893,9 +1736,6 @@ class AppWindow(
     override fun surfaceCreated(holder: SurfaceHolder) {
         runCatching { YAMFManagerProxy.setWindowSurface(displayId, holder.surface) }
             .onFailure { wlog("surf[$displayId]: created failed ${it.message}") }
-        // A surface created after a collapse starts opaque; the one before it was faded out by
-        // the collapse crossfade.
-        setAppSurfaceAlpha(1f)
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -1926,8 +1766,6 @@ class AppWindow(
 
     /** Drag and fling from the title bar. The bar's own buttons handle taps. */
     private fun handleBarTouch(event: MotionEvent) {
-        // The collapse crossfade owns the window; a drag mid-flight would fight the slide.
-        if (isCollapsing) return
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 xAnimation?.cancel()
@@ -2001,7 +1839,13 @@ class AppWindow(
                             WindowGeometry.ACTION_COLLAPSE -> {
                                 // Same rule: the corner was the trigger, not the destination, so
                                 // un-collapsing goes back to where the drag started.
-                                collapse(dragStartX, dragStartY, "corner=$corner")
+                                collapsedWindowX = dragStartX
+                                collapsedWindowY = dragStartY
+                                collapsedOrientation = orientation
+                                wlog("collapse[$displayId]: corner=$corner x=${params.x} y=${params.y} hidden=$isHidden")
+                                isCollapsed = true
+                                updateWindowLayoutSize()
+                                placeCollapsedIcon()
                             }
                             WindowGeometry.ACTION_CLOSE -> performClose()
                             // ACTION_NONE (and any unknown value): leave it where it landed.
