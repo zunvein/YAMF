@@ -188,6 +188,11 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   played the fade inside 46dp and made the whole card jump to the edge; sliding the window there
   made the card lurch. Do not animate the window rect during the collapse. Minimize/restore fade
   `params.alpha`, which the surface layer inherits.
+- The collapsed icon branch must fill the Crossfade's box and centre its content (`fillMaxSize`
+  + `Alignment.Center`), and the collapsed window must be exactly `collapsedIconPx`, not
+  WRAP_CONTENT. The Crossfade lays its children out top-start: an uncentred icon sat at the
+  card's corner while the card was still composed, then jumped to the centre when the card was
+  disposed — the "teleport to the side" the owner kept seeing.
 - A rotation is one hard cut, never a tween. `AppWindow.rotate()` sets `rotationSettling`, which
   makes the Compose size animation snap and ignores surface-driven VirtualDisplay resizes until
   the settle job (300ms) lifts it; the clamp then runs against the *target* size, not the view

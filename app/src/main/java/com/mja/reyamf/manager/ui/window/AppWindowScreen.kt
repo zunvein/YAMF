@@ -159,37 +159,45 @@ fun AppWindowScreen(
             label = "collapsedCrossfade"
         ) { collapsed ->
             if (collapsed) {
-                // Collapsed state: floating app icon that can be dragged or tapped
+                // Collapsed state: floating app icon that can be dragged or tapped. It is centred
+                // in the window: while the card is still composed (the crossfade) the Crossfade's
+                // box is the card's size, and a top-start icon sat at the card's corner and
+                // jumped to the centre the moment the card was disposed.
                 Box(
-                    modifier = Modifier
-                        .border(
-                            width = 2.dp,
-                            color = frameColor,
-                            shape = RoundedCornerShape(cornerRadiusDp + 2.dp)
-                        )
-                        .padding(2.dp)
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(cornerRadiusDp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .pointerInteropFilter { event -> onBarTouch(event) }
-                        .padding(3.dp),
+                    modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (taskIcon != null) {
-                        Image(
-                            bitmap = remember(taskIcon) { taskIcon.asImageBitmap() },
-                            contentDescription = stringResource(R.string.collapsed_app_icon),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(CircleShape)
-                        )
-                    } else {
-                        Icon(
-                            painter = painterResource(R.drawable.work_icon),
-                            contentDescription = null,
-                            modifier = Modifier.size(32.dp),
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
+                    Box(
+                        modifier = Modifier
+                            .border(
+                                width = 2.dp,
+                                color = frameColor,
+                                shape = RoundedCornerShape(cornerRadiusDp + 2.dp)
+                            )
+                            .padding(2.dp)
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(cornerRadiusDp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .pointerInteropFilter { event -> onBarTouch(event) }
+                            .padding(3.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (taskIcon != null) {
+                            Image(
+                                bitmap = remember(taskIcon) { taskIcon.asImageBitmap() },
+                                contentDescription = stringResource(R.string.collapsed_app_icon),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(R.drawable.work_icon),
+                                contentDescription = null,
+                                modifier = Modifier.size(32.dp),
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             } else {

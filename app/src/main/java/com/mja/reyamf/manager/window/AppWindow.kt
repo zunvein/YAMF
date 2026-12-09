@@ -598,7 +598,11 @@ class AppWindow(
      */
     private fun finishCollapse(endX: Int, endY: Int) {
         if (isDestroyed) return
-        updateWindowLayoutSize()
+        // The window becomes exactly the icon, not WRAP_CONTENT: the icon branch fills the
+        // window and stays centred, so disposing the card and resizing the window move nothing.
+        params.width = collapsedIconPx
+        params.height = collapsedIconPx
+        runCatching { windowManager.updateViewLayout(composeView, params) }
         val startX = params.x
         val startY = params.y
         val glide = ValueAnimator.ofFloat(0f, 1f).apply {
