@@ -181,15 +181,13 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   side instead of running the window placement logic. Its clamp uses `Display.getSize()`, the
   app area, so it cannot sit under the cutout or the navigation bar.
 - A View/Compose alpha does not reach the `SurfaceView`'s own layer, so the collapse crossfade
-  cannot fade the app content by itself. Collapse keeps the original crossfade and animates the
-  **window position only** (`params.x/y`, the same call a title-bar drag makes) from the card to
-  the icon's spot, with the window size untouched until the crossfade ends; the app content is
-  faded through `SurfaceControl.Transaction().setAlpha` on the surface view. The window shrinks
-  to the icon only after the crossfade (`params.width = WRAP_CONTENT`). Do not resize the window
-  per frame (WindowManager reallocates its buffer every frame — that was the stutter), and do
-  not replace this with an alpha fade of the whole window: the owner rejected that, the window
-  has to move to the icon. `animationSpeed` is the crossfade length (100..600ms, 0 = instant).
-  Minimize/restore fade `params.alpha`, which the surface layer inherits.
+  cannot fade the app content by itself. Collapse mirrors the expand: `isCollapsed = true` starts
+  the crossfade at the card's real size, the app surface is faded through
+  `SurfaceControl.Transaction.setAlpha`, and `updateWindowLayoutSize()` / `placeCollapsedIcon()`
+  run only after the crossfade (200ms), never in the same frame. Doing it in the same frame
+  played the fade inside 46dp and made the whole card jump to the edge; sliding the window there
+  made the card lurch. Do not animate the window rect during the collapse. Minimize/restore fade
+  `params.alpha`, which the surface layer inherits.
 - A rotation is one hard cut, never a tween. `AppWindow.rotate()` sets `rotationSettling`, which
   makes the Compose size animation snap and ignores surface-driven VirtualDisplay resizes until
   the settle job (300ms) lifts it; the clamp then runs against the *target* size, not the view

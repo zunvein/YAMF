@@ -72,7 +72,6 @@ fun AppWindowScreen(
     isMini: Boolean,
     isSmall: Boolean,
     isRotating: Boolean,
-    crossfadeMs: Int,
     taskIcon: Bitmap?,
     taskLabel: String,
     windowWidthDp: Dp,
@@ -156,7 +155,7 @@ fun AppWindowScreen(
     ) {
         Crossfade(
             targetState = isCollapsed,
-            animationSpec = tween(crossfadeMs, easing = FastOutSlowInEasing),
+            animationSpec = tween(200, easing = FastOutSlowInEasing),
             label = "collapsedCrossfade"
         ) { collapsed ->
             if (collapsed) {

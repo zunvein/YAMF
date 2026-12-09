@@ -112,6 +112,8 @@ class AppWindow(
         private const val CLOSE_ANIM_MS = 200L
         /** Minimize / restore fade length. */
         private const val MINIMIZE_FADE_MS = 160L
+        /** Collapse crossfade length; matches the Crossfade in AppWindowScreen. */
+        private const val COLLAPSE_TWEEN_MS = 200L
         /** Collapse / expand / close tween is 200ms; leave it alone for longer than that. */
         private const val RAISE_QUIET_MS = 400L
 
@@ -170,7 +172,7 @@ class AppWindow(
     private var iconOnRight = false
     private var iconY = 0
     private var isClosing by mutableStateOf(false)
-    /** True while the collapse crossfade and its slide to the icon are running. */
+    /** True while the collapse crossfade runs; the window becomes the icon when it ends. */
     private var isCollapsing = false
     private var collapseAnimation: ValueAnimator? = null
     /** params.alpha fade for minimize/restore; a Compose alpha cannot reach the surface. */
@@ -392,7 +394,6 @@ class AppWindow(
                         isMini = isMini,
                         isSmall = smallMode,
                         isRotating = rotationSettling,
-                        crossfadeMs = animDurationMs().toInt(),
                         taskIcon = taskIcon,
                         taskLabel = taskLabel,
                         windowWidthDp = previewWidthDp,
@@ -553,10 +554,10 @@ class AppWindow(
     }
 
     /**
-     * Collapse to the floating icon. This is the original crossfade with the tween fixed: the
-     * window used to shrink to the icon in the same frame the crossfade started, so the fade
-     * played inside a 46dp window and was invisible. The window keeps its size while the
-     * crossfade runs, slides to the icon's spot, and only becomes the icon when it lands.
+     * Collapse to the floating icon. Same order as the expand, which is the animation that feels
+     * right: the crossfade plays at the card's real size and the window only becomes the icon
+     * once it has finished. Shrinking the window in the same frame played the fade inside 46dp,
+     * which is why it was invisible; sliding it there made the whole card lurch at the edge.
      */
     private fun collapse(
         restoreX: Int = params.x,
@@ -569,57 +570,32 @@ class AppWindow(
         collapsedWindowX = restoreX
         collapsedWindowY = restoreY
         collapsedOrientation = orientation
-        val startX = params.x
-        val startY = params.y
-        val (endX, endY) = collapsedIconSpot()
-        wlog("collapse[$displayId]: $source x=$startX y=$startY -> $endX,$endY")
+        wlog("collapse[$displayId]: $source x=${params.x} y=${params.y} hidden=$isHidden")
         isCollapsing = true
         isCollapsed = true
         YAMFManagerProxy.setWindowState(displayId, WINDOW_STATE_COLLAPSED)
-        val durationMs = animDurationMs()
-        if (durationMs <= 0L) {
-            finishCollapse(endX, endY)
-            return
-        }
-        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = durationMs
-            interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
-            addUpdateListener {
-                if (isDestroyed) return@addUpdateListener
-                val p = it.animatedValue as Float
-                // The app's own surface is a separate layer; the Compose crossfade cannot fade
-                // it, so it is faded here or the app content stays visible until the end.
-                setAppSurfaceAlpha(1f - p)
-                params.x = (startX + (endX - startX) * p).roundToInt()
-                params.y = (startY + (endY - startY) * p).roundToInt()
-                runCatching { windowManager.updateViewLayout(composeView, params) }
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    // A cancel (close, destroy) must not land the window on the icon.
-                    if (animation !== collapseAnimation || isDestroyed) return
-                    finishCollapse(endX, endY)
-                }
-            })
+        // The app content is its own SurfaceView layer; the Compose crossfade cannot fade it,
+        // so it is faded here or it stays fully visible until the crossfade ends.
+        val fade = ValueAnimator.ofFloat(1f, 0f).apply {
+            duration = COLLAPSE_TWEEN_MS
+            addUpdateListener { setAppSurfaceAlpha(it.animatedValue as Float) }
         }
         cancelCollapseAnimation()
-        collapseAnimation = animator
-        animator.start()
+        collapseAnimation = fade
+        fade.start()
+        // The layout change waits for the crossfade: this is the exact mirror of the expand.
+        composeView.postDelayed({
+            if (isCollapsed && !isClosing && !isDestroyed) finishCollapse()
+        }, COLLAPSE_TWEEN_MS)
     }
 
     /** Lands the crossfade on the icon: the window is now only the icon, at its spot. */
-    private fun finishCollapse(endX: Int, endY: Int) {
+    private fun finishCollapse() {
         if (isDestroyed) return
         collapseAnimation = null
-        params.x = endX
-        params.y = endY
-        params.width = WindowManager.LayoutParams.WRAP_CONTENT
-        iconOnRight = endX > 0
-        iconY = endY
-        hasIconPosition = true
-        wlog("icon[$displayId]: x=$endX y=$endY right=${endX > 0}")
-        runCatching { windowManager.updateViewLayout(composeView, params) }
         isCollapsing = false
+        updateWindowLayoutSize()
+        placeCollapsedIcon()
     }
 
     private fun cancelCollapseAnimation() {
@@ -627,11 +603,6 @@ class AppWindow(
         collapseAnimation = null
         animator?.cancel()
     }
-
-    /** Crossfade length from the setting; 0 disables the animation. */
-    private fun animDurationMs(): Long =
-        if (config.animationSpeed <= 0f) 0L
-        else config.animationSpeed.coerceIn(100f, 600f).toLong()
 
     /** Fades the app's own SurfaceView layer; a Compose alpha cannot reach it. */
     private fun setAppSurfaceAlpha(alpha: Float) {
