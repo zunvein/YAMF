@@ -45,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -73,8 +72,7 @@ fun AppWindowScreen(
     isMini: Boolean,
     isSmall: Boolean,
     isRotating: Boolean,
-    isCollapsing: Boolean,
-    cardAlpha: Float,
+    crossfadeMs: Int,
     taskIcon: Bitmap?,
     taskLabel: String,
     windowWidthDp: Dp,
@@ -132,12 +130,12 @@ fun AppWindowScreen(
     // "old width + new height" frames and resize the virtual display on every one of them, which
     // on this phone looked like a fat, half-off window for seconds. Same while a finger is on the
     // resize handle. The tween is only for Small and the opening animation.
-    val currentWidth = if (isRotating || isResizing || isCollapsing) {
+    val currentWidth = if (isRotating || isResizing) {
         if (isMini) windowWidthDp / 2 else windowWidthDp
     } else {
         animatedWidth
     }
-    val currentHeight = if (isRotating || isResizing || isCollapsing) {
+    val currentHeight = if (isRotating || isResizing) {
         if (isMini) windowHeightDp / 2 else windowHeightDp
     } else {
         animatedHeight
@@ -158,10 +156,7 @@ fun AppWindowScreen(
     ) {
         Crossfade(
             targetState = isCollapsed,
-            // Collapsing morphs the whole card into the icon first (AppWindow.collapse), so the
-            // content swap is a short crossfade at the icon's size; expanding crossfades the
-            // icon out while the card fades in and grows.
-            animationSpec = tween(150, easing = FastOutSlowInEasing),
+            animationSpec = tween(crossfadeMs, easing = FastOutSlowInEasing),
             label = "collapsedCrossfade"
         ) { collapsed ->
             if (collapsed) {
@@ -200,10 +195,7 @@ fun AppWindowScreen(
                 }
             } else {
                 // Normal or Mini state: Window Card container
-                Box(
-                    modifier = Modifier.alpha(cardAlpha),
-                    contentAlignment = Alignment.BottomEnd
-                ) {
+                Box(contentAlignment = Alignment.BottomEnd) {
                     Box(
                         modifier = Modifier
                             .border(

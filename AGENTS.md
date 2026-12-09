@@ -180,18 +180,16 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   release, remembers that side plus a vertical offset, and `rotate()` re-places it on the same
   side instead of running the window placement logic. Its clamp uses `Display.getSize()`, the
   app area, so it cannot sit under the cutout or the navigation bar.
-- A View/Compose alpha does not reach the `SurfaceView`'s own layer, so nothing about collapse
-  may depend on a Compose fade of the app content. Collapse/expand animate the **card inside a
-  pinned window**: `AppWindow.collapse`/`expandFromCollapsed` pin `params.width/height` to the
-  card's rect once, then only change `previewWidthDp/HeightDp` (the card and its surface shrink
-  or grow) and `params.x/y` per frame. Resizing the *window* per frame makes WindowManager
-  reallocate its buffer every frame — that was the stutter. The window is NOT_TOUCHABLE during
-  the morph; the card fades to 0 as it lands (`cardAlpha`) so the icon is not covered, and the
-  card→icon crossfade is 150ms. The duration comes from `animationSpeed` (100..600ms, 0 =
-  instant). `isResizingLayout` + `isAnimatingSize` must stay on for the whole morph or every
-  frame resizes the virtual display. Close fades `params.alpha` for the same reason.
-  Do not "fix" collapse with an alpha fade: the owner rejected that, the window has to visibly
-  move to the icon, not dissolve where it stands.
+- A View/Compose alpha does not reach the `SurfaceView`'s own layer, so the collapse crossfade
+  cannot fade the app content by itself. Collapse keeps the original crossfade and animates the
+  **window position only** (`params.x/y`, the same call a title-bar drag makes) from the card to
+  the icon's spot, with the window size untouched until the crossfade ends; the app content is
+  faded through `SurfaceControl.Transaction().setAlpha` on the surface view. The window shrinks
+  to the icon only after the crossfade (`params.width = WRAP_CONTENT`). Do not resize the window
+  per frame (WindowManager reallocates its buffer every frame — that was the stutter), and do
+  not replace this with an alpha fade of the whole window: the owner rejected that, the window
+  has to move to the icon. `animationSpeed` is the crossfade length (100..600ms, 0 = instant).
+  Minimize/restore fade `params.alpha`, which the surface layer inherits.
 - A rotation is one hard cut, never a tween. `AppWindow.rotate()` sets `rotationSettling`, which
   makes the Compose size animation snap and ignores surface-driven VirtualDisplay resizes until
   the settle job (300ms) lifts it; the clamp then runs against the *target* size, not the view
