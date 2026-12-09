@@ -180,12 +180,13 @@ window chrome, Views for the app list, Hilt + Room in the manager app.
   release, remembers that side plus a vertical offset, and `rotate()` re-places it on the same
   side instead of running the window placement logic. Its clamp uses `Display.getSize()`, the
   app area, so it cannot sit under the cutout or the navigation bar.
-- A View/Compose alpha does not reach the `SurfaceView`'s own layer; the collapse crossfade
-  only fades the chrome. The collapse/expand/close/minimize code is the original d0a59da code:
-  every attempt to animate the window rect for the collapse (per-frame resize, slide, glide,
-  icon centring) was rejected, and one of them broke the expand. Do not touch it again without
-  the owner asking; if a collapse animation is ever requested, change one thing at a time and
-  test the expand right after.
+- A View/Compose alpha does not reach the `SurfaceView`'s own layer; only `LayoutParams.alpha`
+  does (SurfaceFlinger multiplies the window alpha into the child surface). The collapse fade
+  runs on the window alpha: the content fades out in place, then the invisible window moves to
+  the edge and the icon fades in. The Compose crossfade stays for the expand only (`tween(0)`
+  while collapsing), or the card reappears at the edge for another 200ms. Never animate the
+  window rect: per-frame resize, slide, glide and icon centring were all rejected, and one of
+  them broke the expand. Change one thing at a time and test the expand right after.
 - A rotation is one hard cut, never a tween. `AppWindow.rotate()` sets `rotationSettling`, which
   makes the Compose size animation snap and ignores surface-driven VirtualDisplay resizes until
   the settle job (300ms) lifts it; the clamp then runs against the *target* size, not the view

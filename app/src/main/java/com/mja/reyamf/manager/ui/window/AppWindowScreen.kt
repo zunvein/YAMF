@@ -153,9 +153,11 @@ fun AppWindowScreen(
                 alpha = windowAlpha
             }
     ) {
+        // Collapsing is faded by the window alpha, the only alpha that reaches the app surface.
+        // A crossfade here would put the card back on screen at the edge for another 200ms.
         Crossfade(
             targetState = isCollapsed,
-            animationSpec = tween(200, easing = FastOutSlowInEasing),
+            animationSpec = tween(if (isCollapsed) 0 else 200, easing = FastOutSlowInEasing),
             label = "collapsedCrossfade"
         ) { collapsed ->
             if (collapsed) {
